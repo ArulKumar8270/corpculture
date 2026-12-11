@@ -25,6 +25,7 @@ import vendorRoutes from "./routes/vendorRoutes.js"; // New import
 import vendorProductRoutes from "./routes/vendorProductRoutes.js"; // New import
 import purchaseRoutes from "./routes/purchaseRoutes.js"; // New import
 import serviceInvoiceRoutes from "./routes/serviceInvoiceRoute.js"; // New import
+import salesInvoiceRoutes from "./routes/salesInvoiceRoute.js";
 import serviceQuotationRoutes from "./routes/serviceQuotationRoute.js"; // New import
 import reportRoutes from "./routes/reportRoutes.js";
 import commonDetailsRoutes from "./routes/commonDetailsRoutes.js"; // Import the new routes
@@ -142,6 +143,7 @@ app.use("/api/v1/vendor-products", vendorProductRoutes); // New route registrati
 app.use("/api/v1/purchases", purchaseRoutes); // New route registration
 // Service Invoice routes
 app.use("/api/v1/service-invoice", serviceInvoiceRoutes);
+app.use("/api/v1/sales-invoice", salesInvoiceRoutes);
 // Service Quotation routes
 app.use("/api/v1/service-quotation", serviceQuotationRoutes);
 // app.use("*", function (req, res) {

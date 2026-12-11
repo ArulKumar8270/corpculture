@@ -6,12 +6,15 @@ export const unwrapEqFilter = (value) =>
 export const isSentInvoiceSendStatus = (value) =>
     String(unwrapEqFilter(value) || "").trim().toLowerCase() === "sent";
 
-/** `{ $ne: "Paid" }` also matches Cancelled. Reminder and company-report lists should not. */
-export const withoutPaidOrCancelled = (status) => {
+/**
+ * `{ $ne: "Paid" }` also matches Cancelled. Reminder and company-report lists should not.
+ * Pass `{ includeCancelled: true }` for Active/Cancelled invoice list UIs that need Cancelled rows.
+ */
+export const withoutPaidOrCancelled = (status, { includeCancelled = false } = {}) => {
     if (!status || typeof status !== "object" || Array.isArray(status)) return status;
     const keys = Object.keys(status);
     if (keys.length === 1 && keys[0] === "$ne" && String(status.$ne).trim().toLowerCase() === "paid") {
-        return { $nin: ["Paid", "Cancelled"] };
+        return includeCancelled ? { $nin: ["Paid"] } : { $nin: ["Paid", "Cancelled"] };
     }
     return status;
 };

@@ -12,7 +12,7 @@ import {
 
 const handleSuccess = async (req, res) => {
     try {
-        const { sessionId, orderItems, shippingInfo, orderReferenceNo } = req.body;
+        const { sessionId, orderItems, shippingInfo, orderReferenceNo, companyId } = req.body;
 
         if (!Array.isArray(orderItems) || !orderItems.length) {
             return res.status(400).send({
@@ -42,7 +42,7 @@ const handleSuccess = async (req, res) => {
             });
         }
 
-        const priced = await validateAndPriceOrderItems(orderItems);
+        const priced = await validateAndPriceOrderItems(orderItems, companyId);
         if (priced.error) {
             return res.status(400).send({ success: false, message: priced.error });
         }

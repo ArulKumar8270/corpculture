@@ -9,6 +9,10 @@ import axios from "axios";
 import { useAuth } from "../../context/auth";
 import { useFrontHomeSettings } from "../../context/frontHomeSettings";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
+import {
+    getProductGstPercent,
+    getProductUnitPrice,
+} from "../../utils/productPricing";
 
 const Product = ({
     _id,
@@ -18,11 +22,21 @@ const Product = ({
     numOfReviews,
     price,
     discountPrice,
+    priceRange,
+    gstType,
     wishlistItems,
     setWishlistItems,
 }) => {
-    const { auth, isAdmin } = useAuth();
+    const { auth, isAdmin, selectedCompany } = useAuth();
     const { sales } = useFrontHomeSettings();
+    const pricingCompanyId =
+        selectedCompany && selectedCompany !== "new" ? selectedCompany : null;
+    const displayUnitPrice = getProductUnitPrice(
+        { price, discountPrice, priceRange },
+        1,
+        pricingCompanyId
+    );
+    const gstPercent = getProductGstPercent(gstType);
 
     //check if item is present in user wishlist or not
     const itemInWishlist = wishlistItems?.some((itemId) => {
@@ -128,14 +142,22 @@ const Product = ({
                         {/* <!-- rating badge --> */}
 
                         {/* <!-- price container --> */}
-                        <div className="flex items-center gap-2 text-md font-semibold">
-                            <span className="text-[#afcb09]"> ₹{price.toLocaleString()} </span>
-                            <span className="text-gray-400 line-through text-xs">
-                               ₹{discountPrice.toLocaleString()}
-                            </span>
-                            {/* <span className="text-xs text-[#019ee3] font-bold">
-                                {getDiscount(price, discountPrice)}%&nbsp;off
-                            </span> */}
+                        <div className="flex flex-col gap-0.5 text-md font-semibold">
+                            <div className="flex items-center gap-2">
+                                <span className="text-[#afcb09]">
+                                    ₹{Number(displayUnitPrice || 0).toLocaleString()}
+                                </span>
+                                {price > displayUnitPrice && (
+                                    <span className="text-gray-400 line-through text-xs">
+                                        ₹{Number(price || 0).toLocaleString()}
+                                    </span>
+                                )}
+                            </div>
+                            {gstPercent > 0 && (
+                                <span className="text-xs text-gray-500 font-medium">
+                                    + GST {gstPercent}%
+                                </span>
+                            )}
                         </div>
                         {/* <!-- price container --> */}
                     </div>

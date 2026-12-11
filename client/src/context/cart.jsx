@@ -41,12 +41,15 @@ const CartProvider = ({ children }) => {
             // Create a copy of cartItems to avoid mutating state directly
             const updatedCartItems = [...cartItems];
 
-            // Update the quantity of the existing item
-            updatedCartItems[existingItemIndex].quantity = quantity;
-            updatedCartItems[existingItemIndex].sendInvoice = sendInvoice;
-            updatedCartItems[existingItemIndex].isInstalation = isInstalation;
-            
-            // Update the state with the new cart items
+            // Update quantity and keep pricing/GST fields in sync
+            updatedCartItems[existingItemIndex] = {
+                ...updatedCartItems[existingItemIndex],
+                ...product,
+                quantity,
+                sendInvoice,
+                isInstalation,
+            };
+
             localStorage.setItem("cart", JSON.stringify(updatedCartItems));
             setReload(!reload);
         } else {

@@ -1,10 +1,24 @@
 /* eslint-disable react/prop-types */
 import { getDiscount } from "../../../utils/functions";
 import { useCart } from "../../../context/cart";
+import { useAuth } from "../../../context/auth";
+import {
+    getProductGstPercent,
+    getProductUnitPrice,
+} from "../../../utils/productPricing";
 
 const SaveForLaterItem = ({ product }) => {
     const [, , , , saveLaterItems, addLater, moveToCart, removeLater] =
         useCart();
+    const { selectedCompany } = useAuth();
+    const pricingCompanyId =
+        selectedCompany && selectedCompany !== "new" ? selectedCompany : null;
+    const unitPrice = getProductUnitPrice(
+        product,
+        product?.quantity || 1,
+        pricingCompanyId
+    );
+    const gstPercent = getProductGstPercent(product?.gstType);
 
     const removeFromSaveForLaterHandler = (product) => {
         removeLater(product);
@@ -52,26 +66,26 @@ const SaveForLaterItem = ({ product }) => {
                     {/* <!-- product title --> */}
 
                     {/* <!-- price desc --> */}
-                    <div className="flex items-baseline gap-2 text-xl font-semibold">
-                        <span className="text-[#019ee3]">
-                            ₹
-                            {(
-                                product?.price * product?.quantity
-                            ).toLocaleString()}
-                        </span>
-                        <span className="text-sm text-gray-400 line-through font-normal">
-                            ₹
-                            {(
-                                product?.discountPrice * product?.quantity
-                            ).toLocaleString()}
-                        </span>
-                        <span className="text-sm font-bold text-primaryGreen">
-                            {getDiscount(
-                                product?.price,
-                                product?.discountPrice
+                    <div className="flex flex-col gap-1">
+                        <div className="flex items-baseline gap-2 text-xl font-semibold">
+                            <span className="text-[#019ee3]">
+                                ₹{(unitPrice * (product?.quantity || 1)).toLocaleString()}
+                            </span>
+                            {Number(product?.price) > unitPrice && (
+                                <span className="text-sm text-gray-400 line-through font-normal">
+                                    ₹
+                                    {(
+                                        Number(product?.price || 0) *
+                                        (product?.quantity || 1)
+                                    ).toLocaleString()}
+                                </span>
                             )}
-                            %&nbsp;off
-                        </span>
+                        </div>
+                        {gstPercent > 0 && (
+                            <span className="text-sm text-gray-600">
+                                + GST {gstPercent}%
+                            </span>
+                        )}
                     </div>
                     {/* <!-- price desc --> */}
                 </div>

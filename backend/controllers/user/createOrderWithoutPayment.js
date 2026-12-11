@@ -8,7 +8,9 @@ import {
 } from "../../utils/validateOrderItems.js";
 import {
   computeCompanyCreditSummary,
+  DEFAULT_CREDIT_CATEGORY,
   userCanAccessCompany,
+  userCanUseCompanyCredit,
   recordCreditUsed,
 } from "../../utils/companyCreditUtil.js";
 
@@ -56,7 +58,7 @@ const createOrderWithoutPayment = async (req, res) => {
       }
     }
 
-    const priced = await validateAndPriceOrderItems(orderItems);
+    const priced = await validateAndPriceOrderItems(orderItems, companyId);
     if (priced.error) {
       return res.status(400).send({
         success: false,
@@ -88,11 +90,23 @@ const createOrderWithoutPayment = async (req, res) => {
         });
       }
 
-      const { availableCredit } = await computeCompanyCreditSummary(resolvedCompanyId);
+      const canUseCredit = await userCanUseCompanyCredit(req.user, resolvedCompanyId, {
+        category: DEFAULT_CREDIT_CATEGORY,
+      });
+      if (!canUseCredit) {
+        return res.status(403).send({
+          success: false,
+          message: "You are not approved to use this company's Sales credit",
+        });
+      }
+
+      const { availableCredit } = await computeCompanyCreditSummary(resolvedCompanyId, {
+        category: DEFAULT_CREDIT_CATEGORY,
+      });
       if (amount > availableCredit) {
         return res.status(400).send({
           success: false,
-          message: `Insufficient company credit. Available: ₹${availableCredit}, order total: ₹${amount}`,
+          message: `Insufficient Sales credit. Available: ₹${availableCredit}, order total: ₹${amount}`,
           availableCredit,
           orderAmount: amount,
         });
@@ -120,6 +134,7 @@ const createOrderWithoutPayment = async (req, res) => {
         amount,
         createdBy: req.user._id,
         description: `Sales order ${ref} (${order._id})`,
+        creditCategory: DEFAULT_CREDIT_CATEGORY,
       });
     }
 

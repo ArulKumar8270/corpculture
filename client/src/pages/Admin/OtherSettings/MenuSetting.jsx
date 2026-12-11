@@ -27,6 +27,8 @@ const menuStructure = [
                     { name: "All Products", key: "salesAllProducts", permissions: ['view', 'add', 'edit', 'delete'] },
                     { name: "All Category", key: "salesAllCategory", permissions: ['view', 'add', 'edit', 'delete'] },
                     { name: "Orders", key: "salesOrders", permissions: ['view', 'edit'] },
+                    { name: "Invoice", key: "salesInvoice", permissions: ['view', 'add', 'edit', 'delete'] },
+                    { name: "Quotation", key: "salesQuotation", permissions: ['view', 'add', 'edit', 'delete'] },
                     { name: "Commission", key: "salesCommission", permissions: ['view', 'add', 'edit', 'delete'] },
                 ]
             },

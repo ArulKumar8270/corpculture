@@ -42,6 +42,14 @@ const orderSchema = new mongoose.Schema({
                 type: Number,
                 default: 0,
             },
+            gstPercentage: {
+                type: Number,
+                default: 0,
+            },
+            gstAmount: {
+                type: Number,
+                default: 0,
+            },
             productId: {
                 type: String,
                 required: true,

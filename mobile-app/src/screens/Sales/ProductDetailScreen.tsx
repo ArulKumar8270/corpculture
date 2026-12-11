@@ -19,6 +19,12 @@ import { addToCart } from '../../store/slices/cartSlice';
 import { productService } from '../../services/api';
 import Toast from 'react-native-toast-message';
 import { useFrontHomeSettings } from '../../hooks/useFrontHomeSettings';
+import {
+  getPriceRangesForCompany,
+  getProductGstAmount,
+  getProductGstPercent,
+  getProductUnitPrice,
+} from '../../utils/productPricing';
 // @ts-ignore
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 
@@ -39,10 +45,13 @@ const ProductDetailScreen = () => {
   const { selectedProduct, isLoading } = useSelector((state: RootState) => state.product);
   const cartItems = useSelector((state: RootState) => state.cart.items);
   const { isAuthenticated, user } = useSelector((state: RootState) => state.auth);
+  const { selectedCompany } = useSelector((state: RootState) => state.company);
   const isStorefrontBlocked = Number(user?.role) === 1;
   const [quantity, setQuantity] = useState(1);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [viewAllReviews, setViewAllReviews] = useState(false);
+  const pricingCompanyId =
+    selectedCompany && selectedCompany !== 'new' ? selectedCompany : null;
 
   useEffect(() => {
     loadProduct();
@@ -62,13 +71,8 @@ const ProductDetailScreen = () => {
 
   const itemInCart = cartItems.some((item) => item.productId === productId);
 
-  const getPriceForQuantity = (qty: number, prod: any) => {
-    if (!prod?.priceRange?.length) return prod?.discountPrice ?? prod?.price ?? 0;
-    const range = prod.priceRange.find(
-      (r: any) => qty >= parseFloat(r.from) && qty <= parseFloat(r.to)
-    );
-    return range ? parseFloat(range.price) : (prod?.discountPrice ?? prod?.price ?? 0);
-  };
+  const getPriceForQuantity = (qty: number, prod: any) =>
+    getProductUnitPrice(prod, qty, pricingCompanyId);
 
   const handleAddToCart = () => {
     if (!isAuthenticated) {
@@ -118,6 +122,8 @@ const ProductDetailScreen = () => {
           image: productImage,
           images: product.images,
           priceRange: product.priceRange,
+          gstType: product.gstType,
+          pricingCompanyId: pricingCompanyId || 'default',
           deliveryCharge: product.deliveryCharge ?? 0,
           installationCost: product.installationCost ?? 0,
           isInstalation: product.isInstalation ?? false,
@@ -168,7 +174,10 @@ const ProductDetailScreen = () => {
     : [{ url: 'https://via.placeholder.com/300' }];
 
   const currentUnitPrice = getPriceForQuantity(quantity, product);
-  const currentTotal = currentUnitPrice * quantity;
+  const gstPercent = getProductGstPercent(product?.gstType);
+  const gstAmount = getProductGstAmount(currentUnitPrice * quantity, gstPercent);
+  const currentTotal = currentUnitPrice * quantity + gstAmount;
+  const companyRanges = getPriceRangesForCompany(product?.priceRange, pricingCompanyId);
   const maxStock = Math.max(1, productStock);
   const reviews = product.reviews ?? [];
   const displayedReviews = viewAllReviews ? reviews : reviews.slice(-3);
@@ -217,13 +226,16 @@ const ProductDetailScreen = () => {
 
           <Text style={styles.specialPriceLabel}>Special Price</Text>
           <View style={styles.priceContainer}>
-            <Text style={styles.price}>₹{Number(product.price ?? 0).toLocaleString()}</Text>
-            {product.discountPrice != null && (
+            <Text style={styles.price}>₹{Number(currentUnitPrice || 0).toLocaleString()}</Text>
+            {Number(product.price) > currentUnitPrice && (
               <Text style={styles.originalPrice}>
-                ₹{Number(product.discountPrice).toLocaleString()}
+                ₹{Number(product.price).toLocaleString()}
               </Text>
             )}
           </View>
+          {gstPercent > 0 && (
+            <Text style={styles.category}>+ GST {gstPercent}%</Text>
+          )}
 
           {product.ratings > 0 && (
             <Text style={styles.rating}>
@@ -260,18 +272,16 @@ const ProductDetailScreen = () => {
                   </Text>
                   <Text style={styles.priceForQuantityValue}>
                     ₹{currentUnitPrice.toLocaleString()}
-                    {quantity > 1 && (
-                      <Text style={styles.priceTotalHint}>
-                        {' '}(Total: ₹{currentTotal.toLocaleString()})
-                      </Text>
-                    )}
+                    <Text style={styles.priceTotalHint}>
+                      {' '}+ GST {gstPercent}% (Total: ₹{currentTotal.toLocaleString()})
+                    </Text>
                   </Text>
                 </View>
-                {product.priceRange?.length > 0 && (
+                {companyRanges.length > 0 && (
                   <View style={styles.priceRangeSection}>
                     <Text style={styles.priceRangeTitle}>Price by quantity</Text>
                     <View style={styles.priceRangeBadges}>
-                      {product.priceRange.map((range: any, i: number) => (
+                      {companyRanges.map((range: any, i: number) => (
                         <View
                           key={i}
                           style={[

@@ -143,7 +143,7 @@ export const initiateHdfcPayment = async (req, res) => {
         }
 
         const { orderItems, shippingInfo, orderReferenceNo, companyId, frontendURL } = req.body;
-        const priced = await validateAndPriceOrderItems(orderItems);
+        const priced = await validateAndPriceOrderItems(orderItems, companyId);
         if (priced.error) {
             return res.status(400).send({ success: false, message: priced.error });
         }

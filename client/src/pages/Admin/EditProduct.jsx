@@ -2,6 +2,12 @@ import TextField from "@mui/material/TextField";
 import { useState, useEffect } from "react";
 import DeleteIcon from "@mui/icons-material/Delete";
 import MenuItem from "@mui/material/MenuItem";
+import FormControl from "@mui/material/FormControl";
+import InputLabel from "@mui/material/InputLabel";
+import Select from "@mui/material/Select";
+import Chip from "@mui/material/Chip";
+import Box from "@mui/material/Box";
+import CircularProgress from "@mui/material/CircularProgress";
 import { toast } from "react-toastify";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import ImageIcon from "@mui/icons-material/Image";
@@ -11,6 +17,33 @@ import FormData from "form-data";
 import { useAuth } from "../../context/auth";
 import ScrollToTopOnRouteChange from "./../../utils/ScrollToTopOnRouteChange";
 import SeoData from "../../SEO/SeoData";
+import { DEFAULT_PRICE_COMPANY_ID } from "../../utils/productPricing";
+
+const groupPriceRangesByCompany = (ranges = []) => {
+    const groups = new Map();
+    ranges.forEach((range, index) => {
+        const companyId = range?.companyId || DEFAULT_PRICE_COMPANY_ID;
+        const companyName =
+            range?.companyName ||
+            (companyId === DEFAULT_PRICE_COMPANY_ID || range?.isDefault
+                ? "Default"
+                : String(companyId));
+        if (!groups.has(companyId)) {
+            groups.set(companyId, {
+                companyId,
+                companyName,
+                items: [],
+            });
+        }
+        groups.get(companyId).items.push({ range, index });
+    });
+
+    return Array.from(groups.values()).sort((a, b) => {
+        if (a.companyId === DEFAULT_PRICE_COMPANY_ID) return -1;
+        if (b.companyId === DEFAULT_PRICE_COMPANY_ID) return 1;
+        return String(a.companyName).localeCompare(String(b.companyName));
+    });
+};
 
 const EditProduct = () => {
     const { auth } = useAuth();
@@ -27,11 +60,16 @@ const EditProduct = () => {
 
     const [priceRange, setPriceRange] = useState([]);
     const [priceRangeInput, setPriceRangeInput] = useState({
+        companyId: DEFAULT_PRICE_COMPANY_ID,
+        companyName: "Default",
+        isDefault: true,
         from: "",
         to: "",
         price: "",
         commission: "",
     });
+    const [companies, setCompanies] = useState([]);
+    const [companiesLoading, setCompaniesLoading] = useState(false);
 
     const [commission, setCommission] = useState([]);
     const [commissionInput, setCommissionInput] = useState({
@@ -64,6 +102,9 @@ const EditProduct = () => {
     const [length, setLength] = useState();
     const [width, setWidth] = useState();
     const [height, setHeight] = useState();
+    const [hsn, setHsn] = useState("");
+    const [gstTypeIds, setGstTypeIds] = useState([]);
+    const [gstOptions, setGstOptions] = useState([]);
 
 
 
@@ -97,10 +138,57 @@ const EditProduct = () => {
             }
         };
 
+        const fetchGstOptions = async () => {
+            try {
+                const { data } = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/gst`,
+                    {
+                        headers: {
+                            Authorization: auth?.token,
+                        },
+                    }
+                );
+                if (data?.success) {
+                    setGstOptions(Array.isArray(data.gst) ? data.gst : []);
+                } else {
+                    toast.error(data?.message || "Failed to fetch GST options.");
+                }
+            } catch (error) {
+                console.error("Error fetching GST options:", error);
+                toast.error("Something went wrong while fetching GST options.");
+            }
+        };
+
+        const fetchCompanies = async () => {
+            try {
+                setCompaniesLoading(true);
+                const { data } = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/company/all?limit=1000`,
+                    {
+                        headers: {
+                            Authorization: auth?.token,
+                        },
+                    }
+                );
+                if (data?.success) {
+                    setCompanies(Array.isArray(data.companies) ? data.companies : []);
+                }
+            } catch (error) {
+                console.error("Error fetching companies:", error);
+                toast.error("Could not load company list for price ranges.");
+            } finally {
+                setCompaniesLoading(false);
+            }
+        };
+
         if (auth?.token) {
             fetchCategories();
+            fetchGstOptions();
+            fetchCompanies();
         }
     }, [auth?.token]);
+
+    const groupedPriceRanges = groupPriceRangesByCompany(priceRange);
 
     const handleSpecsChange = (e) => {
         setSpecsInput({ ...specsInput, [e.target.name]: e.target.value });
@@ -127,10 +215,52 @@ const EditProduct = () => {
         setPriceRangeInput({ ...priceRangeInput, [e.target.name]: e.target.value });
     };
 
+    const handlePriceRangeCompanyChange = (e) => {
+        const companyId = e.target.value;
+        if (companyId === DEFAULT_PRICE_COMPANY_ID) {
+            setPriceRangeInput((prev) => ({
+                ...prev,
+                companyId: DEFAULT_PRICE_COMPANY_ID,
+                companyName: "Default",
+                isDefault: true,
+            }));
+            return;
+        }
+        const company = companies.find((c) => c._id === companyId);
+        setPriceRangeInput((prev) => ({
+            ...prev,
+            companyId,
+            companyName: company?.companyName || "",
+            isDefault: false,
+        }));
+    };
+
     const addPriceRange = () => {
         if (!priceRangeInput.from.trim() && !priceRangeInput.to.trim() && !priceRangeInput.price.trim()) return;
-        setPriceRange([...priceRange, priceRangeInput]);
-        setPriceRangeInput({ from: "", to: "", price: "", commission: "" });
+        setPriceRange([
+            ...priceRange,
+            {
+                ...priceRangeInput,
+                companyId: priceRangeInput.companyId || DEFAULT_PRICE_COMPANY_ID,
+                companyName:
+                    priceRangeInput.companyName ||
+                    (priceRangeInput.companyId === DEFAULT_PRICE_COMPANY_ID
+                        ? "Default"
+                        : ""),
+                isDefault:
+                    !priceRangeInput.companyId ||
+                    priceRangeInput.companyId === DEFAULT_PRICE_COMPANY_ID,
+            },
+        ]);
+        setPriceRangeInput({
+            companyId: DEFAULT_PRICE_COMPANY_ID,
+            companyName: "Default",
+            isDefault: true,
+            from: "",
+            to: "",
+            price: "",
+            commission: "",
+        });
     };
 
     const addHighlight = () => {
@@ -247,6 +377,14 @@ const EditProduct = () => {
             appendOptional("length", length);
             appendOptional("width", width);
             appendOptional("height", height);
+            formData.append("hsn", hsn || "");
+            if (gstTypeIds.length === 0) {
+                formData.append("gstType", JSON.stringify([]));
+            } else {
+                gstTypeIds.forEach((id) => {
+                    formData.append("gstType", id);
+                });
+            }
 
             images.forEach((image) => {
                 formData.append("images", image);
@@ -326,13 +464,39 @@ const EditProduct = () => {
                 setHighlights(res.data.product.highlights || []);
                 setSpecs(res.data.product.specifications || []);
                 setCommission(res.data.product.commission || []);
-                setPriceRange(res.data.product.priceRange || []);
+                setPriceRange(
+                    (res.data.product.priceRange || []).map((range) => ({
+                        ...range,
+                        companyId: range.companyId || DEFAULT_PRICE_COMPANY_ID,
+                        companyName:
+                            range.companyName ||
+                            (!range.companyId || range.companyId === DEFAULT_PRICE_COMPANY_ID
+                                ? "Default"
+                                : ""),
+                        isDefault:
+                            range.isDefault === true ||
+                            !range.companyId ||
+                            range.companyId === DEFAULT_PRICE_COMPANY_ID,
+                    }))
+                );
                 setInstallationCost(res.data.product.installationCost || 0);
                 setDeliveryCharge(res.data.product.deliveryCharge || 0);
                 setWeight(res.data.product.weight || 0);
                 setLength(res.data.product.length || 0);
                 setWidth(res.data.product.width || 0);
                 setHeight(res.data.product.height || 0);
+                setHsn(res.data.product.hsn || "");
+                if (Array.isArray(res.data.product.gstType)) {
+                    setGstTypeIds(
+                        res.data.product.gstType.map((gst) =>
+                            typeof gst === "object" ? gst._id : gst
+                        )
+                    );
+                } else if (res.data.product.gstType?._id) {
+                    setGstTypeIds([res.data.product.gstType._id]);
+                } else {
+                    setGstTypeIds([]);
+                }
                 setOldLogo(() => {
                     return {
                         url: res.data.product.brand.logo.url,
@@ -399,6 +563,49 @@ const EditProduct = () => {
                                 value={description}
                                 onChange={(e) => setDescription(e.target.value)}
                             />
+                            <div className="flex gap-2 justify-between">
+                                <TextField
+                                    label="HSN"
+                                    variant="outlined"
+                                    size="small"
+                                    fullWidth
+                                    value={hsn}
+                                    onChange={(e) => setHsn(e.target.value)}
+                                    placeholder="Enter HSN"
+                                />
+                                <FormControl fullWidth size="small" variant="outlined">
+                                    <InputLabel id="edit-product-gst-type-label">GST Type</InputLabel>
+                                    <Select
+                                        labelId="edit-product-gst-type-label"
+                                        multiple
+                                        value={gstTypeIds}
+                                        onChange={(e) => setGstTypeIds(e.target.value)}
+                                        label="GST Type"
+                                        renderValue={(selected) => (
+                                            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
+                                                {selected.map((value) => {
+                                                    const selectedGst = gstOptions.find(
+                                                        (gst) => gst._id === value
+                                                    );
+                                                    return selectedGst ? (
+                                                        <Chip
+                                                            key={value}
+                                                            label={`${selectedGst.gstType} (${selectedGst.gstPercentage}%)`}
+                                                            size="small"
+                                                        />
+                                                    ) : null;
+                                                })}
+                                            </Box>
+                                        )}
+                                    >
+                                        {gstOptions.map((gst) => (
+                                            <MenuItem key={gst._id} value={gst._id}>
+                                                {gst.gstType} ({gst.gstPercentage}%)
+                                            </MenuItem>
+                                        ))}
+                                    </Select>
+                                </FormControl>
+                            </div>
                             <div className="flex gap-2 justify-between">
                                 <TextField
                                     label="Price"
@@ -778,13 +985,39 @@ const EditProduct = () => {
                             <h2 className="font-medium">
                                 Set Product Price Range
                             </h2>
-                            <div className="flex justify-between gap-2 items-center">
+                            <p className="text-sm text-gray-500 -mt-1">
+                                Choose Default for normal customers, or a company for company-login pricing.
+                            </p>
+                            <div className="flex flex-wrap justify-between gap-2 items-center">
+                                <FormControl size="small" variant="outlined" sx={{ minWidth: 180, flex: 1 }}>
+                                    <InputLabel id="edit-price-range-company-label">Company</InputLabel>
+                                    <Select
+                                        labelId="edit-price-range-company-label"
+                                        value={priceRangeInput.companyId || DEFAULT_PRICE_COMPANY_ID}
+                                        label="Company"
+                                        onChange={handlePriceRangeCompanyChange}
+                                        disabled={companiesLoading}
+                                    >
+                                        <MenuItem value={DEFAULT_PRICE_COMPANY_ID}>Default (All customers)</MenuItem>
+                                        {companiesLoading ? (
+                                            <MenuItem disabled value="__loading">
+                                                Loading companies…
+                                            </MenuItem>
+                                        ) : (
+                                            companies.map((company) => (
+                                                <MenuItem key={company._id} value={company._id}>
+                                                    {company.companyName}
+                                                </MenuItem>
+                                            ))
+                                        )}
+                                    </Select>
+                                </FormControl>
                                 <TextField
-                                    value={priceRangeInput.title}
+                                    value={priceRangeInput.from}
                                     onChange={handlerpiceRange}
                                     name="from"
-                                    label="from"
-                                    placeholder="from"
+                                    label="Qty From"
+                                    placeholder="1"
                                     variant="outlined"
                                     size="small"
                                 />
@@ -792,8 +1025,8 @@ const EditProduct = () => {
                                     value={priceRangeInput.to}
                                     onChange={handlerpiceRange}
                                     name="to"
-                                    label="To"
-                                    placeholder="WJDK42DF5"
+                                    label="Qty To"
+                                    placeholder="100"
                                     variant="outlined"
                                     size="small"
                                 />
@@ -802,7 +1035,7 @@ const EditProduct = () => {
                                     onChange={handlerpiceRange}
                                     name="price"
                                     label="Price"
-                                    placeholder="WJDK42DF5"
+                                    placeholder="Price"
                                     variant="outlined"
                                     size="small"
                                 />
@@ -811,7 +1044,7 @@ const EditProduct = () => {
                                     onChange={handlerpiceRange}
                                     name="commission"
                                     label="Commission"
-                                    placeholder="WJDK42DF5"
+                                    placeholder="Commission"
                                     variant="outlined"
                                     size="small"
                                 />
@@ -822,24 +1055,53 @@ const EditProduct = () => {
                                     Add
                                 </span>
                             </div>
-                            <div className="flex flex-col gap-2">
-                                {priceRange.map((priceRange, i) => (
+                            {companiesLoading && (
+                                <div className="flex items-center gap-2 text-sm text-[#019ee3]">
+                                    <CircularProgress size={16} />
+                                    Loading company list…
+                                </div>
+                            )}
+                            <div className="flex flex-col gap-4">
+                                {groupedPriceRanges.map((group) => (
                                     <div
-                                        key={i}
-                                        className="flex justify-between gap-2 sm:gap-5 items-center text-sm rounded-xl bg-[#e6fbff] py-1 px-3"
+                                        key={group.companyId}
+                                        className="rounded-xl border border-[#cfeef8] bg-white overflow-hidden"
                                     >
-                                        <p className="text-[#019ee3] font-medium">
-                                            {priceRange.from}
-                                        </p>
-                                        <p>{priceRange.to}</p>
-                                        <p>{priceRange.price}</p>
-                                        <p>{priceRange.commission}</p>
-                                        <span
-                                            onClick={() => deletePriceRange(i)}
-                                            className="text-red-600 hover:bg-red-200 bg-red-100 p-1 rounded-full cursor-pointer"
-                                        >
-                                            <DeleteIcon />
-                                        </span>
+                                        <div className="px-3 py-2 bg-[#e6fbff] border-b border-[#cfeef8]">
+                                            <p className="text-sm font-semibold text-[#019ee3]">
+                                                {group.companyName}
+                                                <span className="ml-2 text-xs font-medium text-gray-500">
+                                                    ({group.items.length} range
+                                                    {group.items.length === 1 ? "" : "s"})
+                                                </span>
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-col gap-2 p-2">
+                                            <div className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 px-2 text-xs font-semibold text-gray-500">
+                                                <span>Qty From</span>
+                                                <span>Qty To</span>
+                                                <span>Price</span>
+                                                <span>Commission</span>
+                                                <span />
+                                            </div>
+                                            {group.items.map(({ range, index }) => (
+                                                <div
+                                                    key={`${group.companyId}-${index}`}
+                                                    className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-center text-sm rounded-lg bg-[#f7fafd] py-1.5 px-2"
+                                                >
+                                                    <p>{range.from}</p>
+                                                    <p>{range.to}</p>
+                                                    <p>₹{range.price}</p>
+                                                    <p>{range.commission || "-"}</p>
+                                                    <span
+                                                        onClick={() => deletePriceRange(index)}
+                                                        className="text-red-600 hover:bg-red-200 bg-red-100 p-1 rounded-full cursor-pointer justify-self-end"
+                                                    >
+                                                        <DeleteIcon fontSize="small" />
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
                                 ))}
                             </div>

@@ -50,6 +50,8 @@ const AdminMenu = ({ toggleMenu }) => {
         serviceProduct: 0,
         serviceInvoice: 0,
         serviceQuotation: 0,
+        salesInvoice: 0,
+        salesQuotation: 0,
         serviceReport: 0,
         serviceGatePass: 0,
         serviceDeliveryChallan: 0,
@@ -109,6 +111,38 @@ const AdminMenu = ({ toggleMenu }) => {
                     quotationInvoiceRes = await axios.post(quotationInvoiceUrl, { invoiceType: "quotation", page: 1, limit: 10000 }, config);
                 }
                 const quotationInvoiceCount = quotationInvoiceRes.data?.serviceInvoices?.length;
+
+                let salesInvoiceRes;
+                if (auth?.user?.role === 3) {
+                    salesInvoiceRes = await axios.post(
+                        `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/assignedTo/${auth?.user?._id}/invoice`,
+                        {},
+                        config
+                    );
+                } else {
+                    salesInvoiceRes = await axios.post(
+                        `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`,
+                        { invoiceType: "invoice", tdsAmount: { $eq: null }, status: { $ne: "Paid" }, page: 1, limit: 10000 },
+                        config
+                    );
+                }
+                const salesInvoiceCount = salesInvoiceRes.data?.salesInvoices?.length;
+
+                let salesQuotationRes;
+                if (auth?.user?.role === 3) {
+                    salesQuotationRes = await axios.post(
+                        `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/assignedTo/${auth?.user?._id}/quotation`,
+                        {},
+                        config
+                    );
+                } else {
+                    salesQuotationRes = await axios.post(
+                        `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`,
+                        { invoiceType: "quotation", page: 1, limit: 10000 },
+                        config
+                    );
+                }
+                const salesQuotationCount = salesQuotationRes.data?.salesInvoices?.length;
 
                 // Fetch Service Reports count (match serviceReportlist: reportType Service_Report)
                 const serviceReportQuery = new URLSearchParams({
@@ -228,6 +262,8 @@ const AdminMenu = ({ toggleMenu }) => {
                     serviceProduct: serviceProductCount,
                     serviceInvoice: serviceInvoiceCount,
                     serviceQuotation: quotationInvoiceCount,
+                    salesInvoice: salesInvoiceCount,
+                    salesQuotation: salesQuotationCount,
                     serviceReport: serviceReportCount,
                     serviceGatePass: serviceGatePassCount,
                     serviceDeliveryChallan: serviceDeliveryChallanCount,
@@ -251,6 +287,8 @@ const AdminMenu = ({ toggleMenu }) => {
                     serviceEnquiries: 0,
                     serviceProduct: 0,
                     serviceInvoice: 0,
+                    salesInvoice: 0,
+                    salesQuotation: 0,
                     serviceReport: 0,
                     serviceGatePass: 0,
                     rentalEnquiries: 0,
@@ -438,6 +476,38 @@ const AdminMenu = ({ toggleMenu }) => {
                                                         <div className="h-10 px-8 flex items-center gap-3">
                                                             <ShoppingBagIcon sx={{ fontSize: "20px" }} />
                                                             Orders
+                                                        </div>
+                                                    </NavLink>
+                                                )}
+                                                {hasPermission('salesInvoice') && (
+                                                    <NavLink
+                                                        to="./salesInvoiceList"
+                                                        onClick={scrollToTop}
+                                                        className={({ isActive }) =>
+                                                            `rounded-lg mx-2 my-1 transition-all ${isActive
+                                                                ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
+                                                                : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
+                                                            }`
+                                                        }
+                                                    >
+                                                        <div className="h-10 px-8 flex items-center">
+                                                            Invoices <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{recordCounts?.salesInvoice}</span>
+                                                        </div>
+                                                    </NavLink>
+                                                )}
+                                                {hasPermission('salesQuotation') && (
+                                                    <NavLink
+                                                        to="./salesQuotationList"
+                                                        onClick={scrollToTop}
+                                                        className={({ isActive }) =>
+                                                            `rounded-lg mx-2 my-1 transition-all ${isActive
+                                                                ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
+                                                                : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
+                                                            }`
+                                                        }
+                                                    >
+                                                        <div className="h-10 px-8 flex items-center">
+                                                            Quotations <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{recordCounts?.salesQuotation}</span>
                                                         </div>
                                                     </NavLink>
                                                 )}

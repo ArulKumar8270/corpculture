@@ -49,9 +49,9 @@ const Shipping = () => {
     const [paying, setPaying] = useState(false);
     const lastAppliedCompanyRef = useRef(null);
 
-    const orderTotal = computeOrderAmountFromItems(cartItems);
     const activeCompanyId =
         selectedCompany && selectedCompany !== "new" ? selectedCompany : null;
+    const orderTotal = computeOrderAmountFromItems(cartItems, activeCompanyId);
     const canUseCompanyCredit =
         sales?.creditOptionEnabled &&
         !!activeCompanyId &&
@@ -96,7 +96,7 @@ const Shipping = () => {
                 const { data } = await axios.get(
                     `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/balance`,
                     {
-                        params: { companyId: activeCompanyId },
+                        params: { companyId: activeCompanyId, category: "Sales" },
                         headers: { Authorization: auth.token },
                     }
                 );

@@ -4,13 +4,24 @@ import mongoose from "mongoose";
 import { softDeleteById, restoreById, getTrashListQuery, mapWithRecordStatus, TRASH_SUCCESS_MESSAGE, RESTORE_SUCCESS_MESSAGE } from "../../utils/softDelete.js";
 import {
     computeCompanyCreditSummary,
+    DEFAULT_CREDIT_CATEGORY,
+    normalizeAllowedEmployees,
+    normalizeCreditCategory,
     userCanAccessCompany,
+    userCanUseCompanyCredit,
 } from "../../utils/companyCreditUtil.js";
 
 // Create Credit
 export const createCredit = async (req, res) => {
     try {
-        const { companyId, amount, description, creditType } = req.body;
+        const {
+            companyId,
+            amount,
+            description,
+            creditType,
+            creditCategory,
+            allowedEmployees,
+        } = req.body;
         const createdBy = req.user._id;
 
         // Validate required fields
@@ -38,12 +49,21 @@ export const createCredit = async (req, res) => {
             });
         }
 
+        const resolvedType = creditType || 'Given';
+        const resolvedCategory = normalizeCreditCategory(creditCategory);
+        const employees =
+            resolvedType === 'Given'
+                ? normalizeAllowedEmployees(allowedEmployees)
+                : [];
+
         // Create credit entry
         const credit = new Credit({
             companyId,
             amount: parseFloat(amount),
             description: description || '',
-            creditType: creditType || 'Given',
+            creditType: resolvedType,
+            creditCategory: resolvedCategory,
+            allowedEmployees: employees,
             createdBy
         });
 
@@ -72,6 +92,7 @@ export const getAllCredits = async (req, res) => {
             limit = 10,
             companyId,
             creditType,
+            creditCategory,
             fromDate,
             toDate
         } = req.query;
@@ -86,6 +107,21 @@ export const getAllCredits = async (req, res) => {
         // Filter by creditType
         if (creditType) {
             findQuery.creditType = creditType;
+        }
+
+        // Filter by Sales / Service / Rental
+        if (creditCategory) {
+            const category = normalizeCreditCategory(creditCategory);
+            if (category === DEFAULT_CREDIT_CATEGORY) {
+                findQuery.$or = [
+                    { creditCategory: DEFAULT_CREDIT_CATEGORY },
+                    { creditCategory: { $exists: false } },
+                    { creditCategory: null },
+                    { creditCategory: "" },
+                ];
+            } else {
+                findQuery.creditCategory = category;
+            }
         }
 
         // Filter by date range
@@ -211,7 +247,11 @@ export const getCreditsByCompany = async (req, res) => {
 // Get available credit balance for logged-in user's company
 export const getMyCompanyCreditBalance = async (req, res) => {
     try {
-        const { companyId } = req.query;
+        const { companyId, category } = req.query;
+        // Storefront product purchase uses Sales credit only
+        const creditCategory = normalizeCreditCategory(
+            category || DEFAULT_CREDIT_CATEGORY
+        );
 
         if (!companyId || !mongoose.Types.ObjectId.isValid(companyId)) {
             return res.status(400).send({
@@ -228,12 +268,24 @@ export const getMyCompanyCreditBalance = async (req, res) => {
             });
         }
 
-        const summary = await computeCompanyCreditSummary(companyId);
+        const canUseCredit = await userCanUseCompanyCredit(req.user, companyId, {
+            category: creditCategory,
+        });
+        const summary = await computeCompanyCreditSummary(companyId, {
+            category: creditCategory,
+        });
 
         res.status(200).send({
             success: true,
             companyId,
-            summary,
+            creditCategory,
+            canUseCredit,
+            summary: canUseCredit
+                ? summary
+                : { ...summary, availableCredit: 0 },
+            message: canUseCredit
+                ? undefined
+                : "You are not approved to use this company's credit",
         });
     } catch (error) {
         console.error("Error in getting company credit balance:", error);
@@ -248,7 +300,13 @@ export const getMyCompanyCreditBalance = async (req, res) => {
 // Update Credit
 export const updateCredit = async (req, res) => {
     try {
-        const { amount, description, creditType } = req.body;
+        const {
+            amount,
+            description,
+            creditType,
+            creditCategory,
+            allowedEmployees,
+        } = req.body;
         const creditId = req.params.id;
 
         const credit = await Credit.findById(creditId);
@@ -276,6 +334,22 @@ export const updateCredit = async (req, res) => {
 
         if (creditType !== undefined) {
             credit.creditType = creditType;
+        }
+
+        if (creditCategory !== undefined) {
+            credit.creditCategory = normalizeCreditCategory(creditCategory);
+        }
+
+        if (allowedEmployees !== undefined || creditType !== undefined) {
+            const nextType = creditType !== undefined ? creditType : credit.creditType;
+            credit.allowedEmployees =
+                nextType === 'Given'
+                    ? normalizeAllowedEmployees(
+                          allowedEmployees !== undefined
+                              ? allowedEmployees
+                              : credit.allowedEmployees
+                      )
+                    : [];
         }
 
         await credit.save();

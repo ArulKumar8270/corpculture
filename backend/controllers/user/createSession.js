@@ -8,7 +8,7 @@ import { isAllowedFrontendOrigin } from "../../utils/allowedOrigins.js";
 
 const createSession = async (req, res) => {
     try {
-        const { products, frontendURL } = req.body;
+        const { products, frontendURL, companyId } = req.body;
 
         if (!process.env.STRIPE_SECRET_KEY) {
             return res.status(503).send({
@@ -24,7 +24,7 @@ const createSession = async (req, res) => {
             });
         }
 
-        const priced = await validateAndPriceOrderItems(products);
+        const priced = await validateAndPriceOrderItems(products, companyId);
         if (priced.error) {
             return res.status(400).send({ success: false, message: priced.error });
         }

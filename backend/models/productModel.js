@@ -66,6 +66,20 @@ const productSchema = new mongoose.Schema({
     // ],
     priceRange: [
         {
+            companyId: {
+                type: String,
+                default: "default",
+                trim: true,
+            },
+            companyName: {
+                type: String,
+                default: "Default",
+                trim: true,
+            },
+            isDefault: {
+                type: Boolean,
+                default: true,
+            },
             from: {
                 type: String,
             },
@@ -137,6 +151,17 @@ const productSchema = new mongoose.Schema({
         type: String,
         default: "",
     },
+    hsn: {
+        type: String,
+        trim: true,
+        default: "",
+    },
+    gstType: [
+        {
+            type: mongoose.Schema.ObjectId,
+            ref: "GST",
+        },
+    ],
     ratings: {
         type: Number,
         default: 0,

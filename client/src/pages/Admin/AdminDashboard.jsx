@@ -34,6 +34,8 @@ import AddServiceQuotation from "./AddServiceQuotation";
 import AddServiceInvoice from "./AddServiceInvoice";
 import AddServiceReport from "./AddServiceReport";
 import ServiceInvoiceList from "./ServiceInvoiceList";
+import AddSalesInvoice from "./AddSalesInvoice";
+import SalesInvoiceList from "./SalesInvoiceList";
 import ServiceQuotationList from "./ServiceQuotationList";
 import AddCompany from "./AddCompany";
 import AddRentalInvoice from "./addRentalInvoice";
@@ -46,6 +48,7 @@ import CompanyReports from "./reports/CompanyReports";
 import ServiceReportsSummary from "./reports/ServiceReportsSummary";
 import RentalReportsSummary from "./reports/RentalReportsSummary";
 import SalesReportsSummary from "./reports/SalesReportsSummary";
+import SalesInvoiceReport from "./Reports/SalesInvoiceReport";
 import RentalInvoiceReport from "./Reports/RentalInvoiceReport";
 import ServiceReportsReport from "./Reports/ServiceReportsReport";
 import ServiceEnquiriesReport from "./Reports/ServiceEnquiriesReport";
@@ -144,6 +147,9 @@ const AdminDashboard = () => {
                             <Route path="addServiceInvoice/:invoiceId?" element={<AddServiceInvoice />} />
                             <Route path="serviceInvoiceList" element={<ServiceInvoiceList invoice={"invoice"}/>} />
                             <Route path="serviceQuotationList" element={<ServiceInvoiceList invoice={"quotation"} />} />
+                            <Route path="addSalesInvoice/:invoiceId?" element={<AddSalesInvoice />} />
+                            <Route path="salesInvoiceList" element={<SalesInvoiceList invoice={"invoice"} />} />
+                            <Route path="salesQuotationList" element={<SalesInvoiceList invoice={"quotation"} />} />
                             <Route path="addServiceReport/:id?" element={<AddServiceReport reportType={"Service_Report"}/>} />
                             <Route path="addRentalReport/:id?" element={<AddServiceReport reportType={"Rental_Report"}/>} />
                             <Route path="addServiceGatePass/:id?" element={<AddServiceReport reportType={"Service_Gate_Pass"}/>} />
@@ -176,6 +182,8 @@ const AdminDashboard = () => {
                             <Route path="serviceReportsSummary" element={<ServiceReportsSummary />} />
                             <Route path="rentalReportsSummary" element={<RentalReportsSummary />} />
                             <Route path="salesReportsSummary" element={<SalesReportsSummary />} />
+                            <Route path="salesInvoicesReport/:companyId?" element={<SalesInvoiceReport type={"invoice"} />} />
+                            <Route path="salesQuotationsReport/:companyId?" element={<SalesInvoiceReport type={"quotation"} />} />
                             <Route path="reportsDashboard" element={<ReportsDashboard />} />
                             <Route path="serviceInvoicesReport/:companyId?" element={<ServiceInvoicesReport type={"invoice"}/>} />
                             <Route path="serviceQuotationsReport/:companyId?" element={<ServiceInvoicesReport type={"quotation"}/>} />

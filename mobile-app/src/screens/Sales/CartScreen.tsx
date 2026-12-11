@@ -38,6 +38,11 @@ import axios from 'axios';
 import { getApiBaseUrl } from '../../services/api';
 import CompanyToggleHeader from '../../components/CompanyToggleHeader';
 import { storeCompanyShippingInfo } from '../../utils/companyShipping';
+import {
+  getProductGstAmount,
+  getProductGstPercent,
+  getProductUnitPrice,
+} from '../../utils/productPricing';
 
 const CartScreen = () => {
   const dispatch = useDispatch();
@@ -289,20 +294,21 @@ const CartScreen = () => {
     navigation.navigate('Shipping' as never);
   };
 
-  // Helper function to get the correct price for an item based on quantity
-  const getPrice = (item: any) => {
-    const quantity = item.quantity || 0;
-    const priceRange = item.priceRange?.find(
-      (range: any) =>
-        quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
-    );
-    return priceRange ? parseFloat(priceRange.price) : item.discountPrice || item.price || 0;
-  };
+  const pricingCompanyId =
+    selectedCompany && selectedCompany !== 'new' ? selectedCompany : null;
 
-  // Calculate price details
+  const getPrice = (item: any) =>
+    getProductUnitPrice(item, item.quantity || 0, pricingCompanyId);
+
   const subtotal = items.reduce((sum, item) => {
     const itemPrice = getPrice(item);
     return sum + itemPrice * (item.quantity || 0);
+  }, 0);
+
+  const totalGst = items.reduce((sum, item) => {
+    const taxable = getPrice(item) * (item.quantity || 0);
+    const gstPercent = getProductGstPercent(item?.gstType);
+    return sum + getProductGstAmount(taxable, gstPercent);
   }, 0);
 
   const totalDiscount = items.reduce((sum, item) => {
@@ -320,7 +326,8 @@ const CartScreen = () => {
     return sum + (item.isInstalation ? item.installationCost || 0 : 0);
   }, 0);
 
-  const totalAmount = subtotal + totalDeliveryCharges + totalInstallationCharges;
+  const totalAmount =
+    subtotal + totalGst + totalDeliveryCharges + totalInstallationCharges;
 
   const handleSendInvoiceToggle = (productId: string, currentValue: boolean) => {
     dispatch(
@@ -658,6 +665,10 @@ const CartScreen = () => {
                   Price ({items.length} item)
                 </Text>
                 <Text style={styles.priceValue}>₹{subtotal.toFixed(2)}</Text>
+              </View>
+              <View style={styles.priceRow}>
+                <Text style={styles.priceLabel}>GST</Text>
+                <Text style={styles.priceValue}>₹{totalGst.toFixed(2)}</Text>
               </View>
               {totalDiscount > 0 && (
                 <View style={styles.priceRow}>

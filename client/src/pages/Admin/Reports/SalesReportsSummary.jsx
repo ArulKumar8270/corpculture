@@ -46,30 +46,46 @@ const SalesReportsSummary = () => {
                 // This allows individual requests to fail without stopping others
                 const [
                     productsRes,
-                    ordersRes
+                    ordersRes,
+                    invoicesRes,
+                    quotationsRes,
                 ] = await Promise.allSettled([
-                    // Sales Products API call
                     axios.get(
                         `${import.meta.env.VITE_SERVER_URL}/api/v1/product/seller-product`,
                         { headers: { Authorization: auth.token } }
                     ),
-                    // Sales Orders API call
                     axios.get(
                         `${import.meta.env.VITE_SERVER_URL}/api/v1/user/admin-orders?page=1&limit=1`,
                         { headers: { Authorization: auth.token } }
-                    )
+                    ),
+                    axios.post(
+                        `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`,
+                        { invoiceType: 'invoice', includeCancelled: true, page: 1, limit: 1 },
+                        { headers: { Authorization: auth.token } }
+                    ),
+                    axios.post(
+                        `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`,
+                        { invoiceType: 'quotation', includeCancelled: true, page: 1, limit: 1 },
+                        { headers: { Authorization: auth.token } }
+                    ),
                 ]);
 
-                // Get products count
                 const productsCount = productsRes?.value?.data?.products?.length ?? 0;
-                
-                // Get orders total count from response
                 const ordersCount = ordersRes?.value?.data?.totalCount ?? 0;
+                const invoicesCount =
+                    invoicesRes?.value?.data?.totalCount ??
+                    invoicesRes?.value?.data?.salesInvoices?.length ??
+                    0;
+                const quotationsCount =
+                    quotationsRes?.value?.data?.totalCount ??
+                    quotationsRes?.value?.data?.salesInvoices?.length ??
+                    0;
 
-                // Construct the report data based on successful responses
                 const data = [
                     { id: 'salesProducts', name: 'All Sales Products', count: productsCount, path: '../all-products' },
                     { id: 'salesOrders', name: 'Sales Orders', count: ordersCount, path: '../orders' },
+                    { id: 'salesInvoices', name: 'Sales Invoices Report', count: invoicesCount, path: '../salesInvoicesReport' },
+                    { id: 'salesQuotations', name: 'Sales Quotations Report', count: quotationsCount, path: '../salesQuotationsReport' },
                 ];
                 setReportData(data);
             } catch (err) {

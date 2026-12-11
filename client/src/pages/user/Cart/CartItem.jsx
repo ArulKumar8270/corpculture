@@ -4,13 +4,25 @@ import { toast } from "react-toastify";
 import { getDeliveryDate, getDiscount } from "../../../utils/functions";
 import { Link } from "react-router-dom";
 import { useCart } from "../../../context/cart";
+import { useAuth } from "../../../context/auth";
 import { useState, useEffect } from "react";
+import {
+    getProductGstAmount,
+    getProductGstPercent,
+    getProductUnitPrice,
+} from "../../../utils/productPricing";
 
 const CartItem = ({ product, inCart }) => {
     const [, , addItems, removeItems, , addLater] = useCart();
+    const { selectedCompany } = useAuth();
     const [quantity, setQuantity] = useState(() => Math.max(1, Number(product?.quantity) || 1));
     const [sendInvoice, setSendInvoice] = useState(product?.sendInvoice ?? false);
     const [isInstalation, setIsInstalation] = useState(product?.isInstalation ?? false);
+    const pricingCompanyId =
+        selectedCompany && selectedCompany !== "new" ? selectedCompany : null;
+    const unitPrice = getProductUnitPrice(product, quantity, pricingCompanyId);
+    const gstPercent = getProductGstPercent(product?.gstType);
+    const lineGst = getProductGstAmount(unitPrice * quantity, gstPercent);
 
     useEffect(() => {
         const qty = Math.max(1, Number(product?.quantity) || 1);
@@ -119,22 +131,25 @@ const CartItem = ({ product, inCart }) => {
                     {/* <!-- product title --> */}
 
                     {/* <!-- price desc --> */}
-                    <div className="flex items-baseline gap-2 text-xl font-semibold">
-                        <span className="text-sm text-gray-400 line-through font-normal">
-                            ₹ {(product?.discountPrice).toLocaleString()}
-                        </span>
-                        <span className="text-[#019ee3]">
-                            ₹
-                            {(product?.price).toLocaleString()}
-                        </span>
-{/* 
-                        <span className="text-sm font-bold text-primaryGreen">
-                            {getDiscount(
-                                product?.price,
-                                product?.discountPrice
+                    <div className="flex flex-col gap-1">
+                        <div className="flex items-baseline gap-2 text-xl font-semibold">
+                            {Number(product?.price) > unitPrice && (
+                                <span className="text-sm text-gray-400 line-through font-normal">
+                                    ₹{Number(product?.price || 0).toLocaleString()}
+                                </span>
                             )}
-                            %&nbsp;off
-                        </span> */}
+                            <span className="text-[#019ee3]">
+                                ₹{Number(unitPrice || 0).toLocaleString()}
+                            </span>
+                            <span className="text-sm font-medium text-gray-500">
+                                × {quantity}
+                            </span>
+                        </div>
+                        {gstPercent > 0 && (
+                            <span className="text-sm text-gray-600">
+                                + GST {gstPercent}% (₹{lineGst.toLocaleString()})
+                            </span>
+                        )}
                     </div>
                     {/* <!-- price desc --> */}
                 </div>

@@ -35,6 +35,7 @@ interface Credit {
   };
   amount: number;
   creditType: 'Given' | 'Used' | 'Adjusted';
+  creditCategory?: 'Sales' | 'Service' | 'Rental';
   description?: string;
   createdBy?: {
     name: string;
@@ -78,10 +79,12 @@ const CreditManagementScreen = () => {
     amount: '',
     description: '',
     creditType: 'Given' as 'Given' | 'Used' | 'Adjusted',
+    creditCategory: 'Sales' as 'Sales' | 'Service' | 'Rental',
   });
   const [formLoading, setFormLoading] = useState(false);
   const [companyModalVisible, setCompanyModalVisible] = useState(false);
   const [creditTypeModalVisible, setCreditTypeModalVisible] = useState(false);
+  const [creditCategoryModalVisible, setCreditCategoryModalVisible] = useState(false);
   const [viewMode, setViewMode] = useState<TrashViewMode>('active');
 
   useFocusEffect(
@@ -192,6 +195,7 @@ const CreditManagementScreen = () => {
         amount: credit.amount.toString(),
         description: credit.description || '',
         creditType: credit.creditType,
+        creditCategory: credit.creditCategory || 'Sales',
       });
     } else {
       setEditingCredit(null);
@@ -200,6 +204,7 @@ const CreditManagementScreen = () => {
         amount: '',
         description: '',
         creditType: 'Given',
+        creditCategory: 'Sales',
       });
     }
     setModalOpen(true);
@@ -213,6 +218,7 @@ const CreditManagementScreen = () => {
       amount: '',
       description: '',
       creditType: 'Given',
+      creditCategory: 'Sales',
     });
   };
 
@@ -244,6 +250,7 @@ const CreditManagementScreen = () => {
             amount: parseFloat(formData.amount),
             description: formData.description,
             creditType: formData.creditType,
+            creditCategory: formData.creditCategory || 'Sales',
           },
           { headers: { Authorization: token || '' } }
         );
@@ -605,6 +612,22 @@ const CreditManagementScreen = () => {
                 <Icon name="arrow-drop-down" size={20} color="#666" />
               </TouchableOpacity>
 
+              <Text style={styles.formLabel}>Credit For *</Text>
+              <TouchableOpacity
+                style={styles.formInput}
+                onPress={() => setCreditCategoryModalVisible(true)}
+              >
+                <Text style={styles.formInputText}>
+                  {formData.creditCategory === 'Sales'
+                    ? 'Sales (Product purchase)'
+                    : formData.creditCategory}
+                </Text>
+                <Icon name="arrow-drop-down" size={20} color="#666" />
+              </TouchableOpacity>
+              <Text style={styles.filterPlaceholder}>
+                Only Sales credit can be used for product purchase.
+              </Text>
+
               <Text style={styles.formLabel}>Description</Text>
               <TextInput
                 style={[styles.formInput, styles.formTextArea]}
@@ -730,6 +753,52 @@ const CreditManagementScreen = () => {
             <TouchableOpacity
               style={styles.pickerCancelButton}
               onPress={() => setCreditTypeModalVisible(false)}
+            >
+              <Text style={styles.pickerCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Credit Category Picker Modal */}
+      <Modal
+        visible={creditCategoryModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setCreditCategoryModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setCreditCategoryModalVisible(false)}
+        >
+          <View style={styles.pickerModalContent}>
+            <Text style={styles.pickerModalTitle}>Select Credit For</Text>
+            <FlatList
+              data={[
+                { value: 'Sales', label: 'Sales (Product purchase)' },
+                { value: 'Service', label: 'Service' },
+                { value: 'Rental', label: 'Rental' },
+              ]}
+              keyExtractor={(item) => item.value}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.pickerOption}
+                  onPress={() => {
+                    setFormData({
+                      ...formData,
+                      creditCategory: item.value as 'Sales' | 'Service' | 'Rental',
+                    });
+                    setCreditCategoryModalVisible(false);
+                  }}
+                >
+                  <Text style={styles.pickerOptionText}>{item.label}</Text>
+                </TouchableOpacity>
+              )}
+            />
+            <TouchableOpacity
+              style={styles.pickerCancelButton}
+              onPress={() => setCreditCategoryModalVisible(false)}
             >
               <Text style={styles.pickerCancelText}>Cancel</Text>
             </TouchableOpacity>

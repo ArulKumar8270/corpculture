@@ -1,44 +1,49 @@
 /* eslint-disable react/prop-types */
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import { useFrontHomeSettings } from "../../../context/frontHomeSettings";
+import { useAuth } from "../../../context/auth";
+import {
+    getProductGstAmount,
+    getProductGstPercent,
+    getProductUnitPrice,
+} from "../../../utils/productPricing";
 
 const PriceCard = ({ cartItems }) => {
     const { sales } = useFrontHomeSettings();
+    const { selectedCompany } = useAuth();
+    const companyId =
+        selectedCompany && selectedCompany !== "new" ? selectedCompany : null;
 
-    // Helper function to get the correct price for an item based on quantity
-    const getPrice = (item) => {
-        const quantity = item.quantity || 0;
-        const priceRange = item.priceRange?.find(
-            (range) => quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
-        );
-        // Return the price from the matching range, otherwise, fall back to discountPrice
-        return priceRange ? parseFloat(priceRange.price) : (item.discountPrice || 0);
-    };
+    const getPrice = (item) =>
+        getProductUnitPrice(item, item.quantity || 0, companyId);
 
-    // Calculate total price based on priceRange
     const subtotal = cartItems.reduce((sum, item) => {
         const itemPrice = getPrice(item);
         return sum + itemPrice * (item.quantity || 0);
     }, 0);
 
-    // Calculate total discount
+    const totalGst = cartItems.reduce((sum, item) => {
+        const taxable = getPrice(item) * (item.quantity || 0);
+        const gstPercent = getProductGstPercent(item?.gstType);
+        return sum + getProductGstAmount(taxable, gstPercent);
+    }, 0);
+
     const totalDiscount = cartItems.reduce((sum, item) => {
         const regularPrice = item.price * (item.quantity || 0);
         const actualPrice = getPrice(item) * (item.quantity || 0);
         return sum + (regularPrice - actualPrice);
     }, 0);
 
-    // Calculate total delivery charges
     const totalDeliveryCharges = cartItems.reduce((sum, item) => {
         return sum + (item.deliveryCharge || 0);
     }, 0);
 
-    // Calculate total installation charges
     const totalInstallationCharges = cartItems.reduce((sum, item) => {
-        return sum + (item.isInstalation ? (item.installationCost || 0) : 0);
+        return sum + (item.isInstalation ? item.installationCost || 0 : 0);
     }, 0);
 
-    const totalAmount = subtotal + totalDeliveryCharges + totalInstallationCharges;
+    const totalAmount =
+        subtotal + totalGst + totalDeliveryCharges + totalInstallationCharges;
 
     return (
         <div className="flex sticky top-16 sm:h-screen flex-col sm:w-4/12 sm:px-1">
@@ -52,6 +57,12 @@ const PriceCard = ({ cartItems }) => {
                         Price ({cartItems?.length} item)
                         <span className="font-semibold text-gray-800">
                             ₹{subtotal.toLocaleString()}
+                        </span>
+                    </p>
+                    <p className="flex justify-between text-base">
+                        GST
+                        <span className="font-semibold text-gray-800">
+                            ₹{totalGst.toLocaleString()}
                         </span>
                     </p>
                     <p className="flex justify-between text-base">
@@ -75,9 +86,7 @@ const PriceCard = ({ cartItems }) => {
                     <div className="border border-dashed"></div>
                     <p className="flex justify-between text-lg font-bold text-gray-900">
                         Total Amount
-                        <span>
-                            ₹{totalAmount.toLocaleString()}
-                        </span>
+                        <span>₹{totalAmount.toLocaleString()}</span>
                     </p>
                     <div className="border border-dashed"></div>
                     <p className="font-bold text-primaryGreen text-base bg-[#f7fafd] rounded-lg px-3 py-2">

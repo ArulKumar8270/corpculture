@@ -32,10 +32,16 @@ import MUISlider from '@mui/material/Slider';
 import ScrollToTopOnRouteChange from "../../utils/ScrollToTopOnRouteChange";
 import { useCart } from "../../context/cart";
 import SeoData from "../../SEO/SeoData";
+import {
+    getPriceRangesForCompany,
+    getProductGstAmount,
+    getProductGstPercent,
+    getProductUnitPrice,
+} from "../../utils/productPricing";
 
 const ProductDetails = () => {
     const navigate = useNavigate();
-    const { auth, setAuth, LogOut, isAdmin, isContextLoading } = useAuth();
+    const { auth, setAuth, LogOut, isAdmin, isContextLoading, selectedCompany } = useAuth();
     const isStorefrontBlocked = Number(auth?.user?.role) === 1;
     const { sales } = useFrontHomeSettings();
     const [cartItems, setCartItems, addItems] = useCart();
@@ -49,17 +55,16 @@ const ProductDetails = () => {
     const [product, setProduct] = useState({});
     const [quantity, setQuantity] = useState(1);
 
-    // Get price for a given quantity (from priceRange or fallback to discountPrice)
-    const getPriceForQuantity = (qty) => {
-        if (!product?.priceRange?.length) return product?.discountPrice ?? product?.price ?? 0;
-        const range = product.priceRange.find(
-            (r) => qty >= parseFloat(r.from) && qty <= parseFloat(r.to)
-        );
-        return range ? parseFloat(range.price) : (product?.discountPrice ?? product?.price ?? 0);
-    };
+    const pricingCompanyId =
+        selectedCompany && selectedCompany !== "new" ? selectedCompany : null;
+
+    const getPriceForQuantity = (qty) =>
+        getProductUnitPrice(product, qty, pricingCompanyId);
 
     const currentUnitPrice = getPriceForQuantity(quantity);
-    const currentTotal = currentUnitPrice * quantity;
+    const gstPercent = getProductGstPercent(product?.gstType);
+    const gstAmount = getProductGstAmount(currentUnitPrice * quantity, gstPercent);
+    const currentTotal = currentUnitPrice * quantity + gstAmount;
 
     const settings = {
         autoplay: true,
@@ -118,7 +123,9 @@ const ProductDetails = () => {
             deliveryCharge: product.deliveryCharge,
             installationCost : product.installationCost,
             priceRange: product.priceRange,
+            gstType: product.gstType,
             commissionRange: product.commission,
+            pricingCompanyId: pricingCompanyId || "default",
         };
         addItems(item, quantity);
     };
@@ -385,12 +392,19 @@ const ProductDetails = () => {
                                         </span>
                                         <div className="flex items-baseline gap-3 text-3xl font-bold">
                                             <span className="text-gray-900">
-                                                ₹ {product?.price?.toLocaleString()} 
+                                                ₹ {currentUnitPrice?.toLocaleString()}
                                             </span>
-                                            <span className="text-lg text-gray-400 line-through font-medium">
-                                                ₹ {product?.discountPrice?.toLocaleString()}
-                                            </span>
+                                            {product?.price > currentUnitPrice && (
+                                                <span className="text-lg text-gray-400 line-through font-medium">
+                                                    ₹ {product?.price?.toLocaleString()}
+                                                </span>
+                                            )}
                                         </div>
+                                        {gstPercent > 0 && (
+                                            <span className="text-sm font-medium text-gray-600">
+                                                + GST {gstPercent}%
+                                            </span>
+                                        )}
                                     </div>
 
                                     {/* Quantity slider & quantity-based price */}
@@ -422,20 +436,21 @@ const ProductDetails = () => {
                                                 <span className="text-gray-600">Price for {quantity} unit{quantity > 1 ? "s" : ""}:</span>
                                                 <span className="text-xl font-bold text-gray-900">
                                                     ₹{currentUnitPrice?.toLocaleString()}
-                                                    {quantity > 1 && (
-                                                        <span className="text-base font-normal text-gray-500 ml-1">
-                                                            (Total: ₹{currentTotal?.toLocaleString()})
-                                                        </span>
-                                                    )}
+                                                    <span className="text-base font-normal text-gray-500 ml-1">
+                                                        + GST {gstPercent}%
+                                                        {quantity > 1 || gstAmount > 0
+                                                            ? ` (Total: ₹${currentTotal?.toLocaleString()})`
+                                                            : ""}
+                                                    </span>
                                                 </span>
                                             </div>
-                                            {product?.priceRange?.length > 0 && (
+                                            {getPriceRangesForCompany(product?.priceRange, pricingCompanyId).length > 0 && (
                                                 <div className="mt-3 pt-3 border-t border-gray-200">
                                                     <Typography variant="caption" className="font-semibold text-gray-600 block mb-2">
                                                         Price by quantity
                                                     </Typography>
                                                     <div className="flex flex-wrap gap-2">
-                                                        {product.priceRange.map((range, i) => (
+                                                        {getPriceRangesForCompany(product.priceRange, pricingCompanyId).map((range, i) => (
                                                             <span
                                                                 key={i}
                                                                 className={`text-sm px-3 py-1.5 rounded-lg border ${

@@ -125,11 +125,24 @@ const OrderSuccessScreen = () => {
 
   const commissionCalculation = (cartItems: any[], amount: number) => {
     const totalCommission = cartItems.reduce((sum, item) => {
+      const companyId = item?.pricingCompanyId || null;
+      const ranges = (item?.priceRange || []).filter((range: any) => {
+        if (!companyId || companyId === 'default') {
+          return !range.companyId || range.companyId === 'default' || range.isDefault;
+        }
+        return String(range.companyId) === String(companyId);
+      });
       const quantity = item.quantity || 0;
-      const priceRange = item.priceRange?.find(
-        (range: any) => quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
-      );
-      const commissionPercent = priceRange ? parseFloat(priceRange.commission) : 0;
+      const matched =
+        ranges.find(
+          (range: any) =>
+            quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
+        ) ||
+        item.priceRange?.find(
+          (range: any) =>
+            quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
+        );
+      const commissionPercent = matched ? parseFloat(matched.commission) || 0 : 0;
       const commissionAmount = (amount * commissionPercent) / 100;
       return sum + commissionAmount;
     }, 0);

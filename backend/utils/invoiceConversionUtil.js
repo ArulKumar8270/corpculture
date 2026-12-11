@@ -52,3 +52,28 @@ export const reserveNextInvoiceNumber = async () => {
     const format = commonDetails.globalInvoiceFormat || "";
     return generateInvoiceNumber(count, format);
 };
+
+/** Atomically reserve the next sales invoice number (separate counter from service/rental). */
+export const reserveNextSalesInvoiceNumber = async () => {
+    const commonDetails = await CommonDetails.findOneAndUpdate(
+        {},
+        { $inc: { salesInvoiceCount: 1 } },
+        { new: true, upsert: true }
+    ).lean();
+
+    if (!commonDetails) {
+        throw new Error("Global invoice settings not found. Please configure invoice settings first.");
+    }
+
+    const count =
+        typeof commonDetails.salesInvoiceCount === "number"
+            ? commonDetails.salesInvoiceCount
+            : parseInt(commonDetails.salesInvoiceCount, 10) || 0;
+
+    if (count <= 0) {
+        throw new Error("Invalid sales invoice count.");
+    }
+
+    const format = commonDetails.globalInvoiceFormat || "";
+    return generateInvoiceNumber(count, format);
+};

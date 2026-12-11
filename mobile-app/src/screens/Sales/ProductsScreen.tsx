@@ -24,13 +24,20 @@ import { MaterialIcons as Icon } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import CompanyToggleHeader from '../../components/CompanyToggleHeader';
 import { useFrontHomeSettings } from '../../hooks/useFrontHomeSettings';
+import {
+  getProductGstPercent,
+  getProductUnitPrice,
+} from '../../utils/productPricing';
 
 const ProductsScreen = () => {
   const navigation = useNavigation();
   const dispatch = useDispatch();
   const { sales } = useFrontHomeSettings();
   const { token } = useSelector((state: RootState) => state.auth);
+  const { selectedCompany } = useSelector((state: RootState) => state.company);
   const { isLoading } = useSelector((state: RootState) => state.product);
+  const pricingCompanyId =
+    selectedCompany && selectedCompany !== 'new' ? selectedCompany : null;
   
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -168,14 +175,21 @@ const ProductsScreen = () => {
           )}
           <Text style={styles.productCategory}>{item.category}</Text>
           <View style={styles.priceContainer}>
-            {item.discountPrice ? (
-              <>
-                <Text style={styles.discountPrice}>₹{item.discountPrice}</Text>
-                <Text style={styles.originalPrice}>₹{item.price}</Text>
-              </>
-            ) : (
-              <Text style={styles.price}>₹{item.price}</Text>
-            )}
+            {(() => {
+              const unitPrice = getProductUnitPrice(item, 1, pricingCompanyId);
+              const gstPercent = getProductGstPercent(item?.gstType);
+              return (
+                <>
+                  <Text style={styles.discountPrice}>₹{Number(unitPrice || 0).toLocaleString()}</Text>
+                  {Number(item.price) > unitPrice && (
+                    <Text style={styles.originalPrice}>₹{item.price}</Text>
+                  )}
+                  {gstPercent > 0 && (
+                    <Text style={styles.productCategory}>+ GST {gstPercent}%</Text>
+                  )}
+                </>
+              );
+            })()}
           </View>
           {item.ratings > 0 && (
             <Text style={styles.rating}>⭐ {item.ratings} ({item.numOfReviews} reviews)</Text>

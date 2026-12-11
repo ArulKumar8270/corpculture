@@ -1,3 +1,9 @@
+import {
+    getProductGstAmount,
+    getProductGstPercent,
+    getProductUnitPrice,
+} from "./productPricing";
+
 /** Normalize sendTo from API (email strings or contact objects) to email strings for form selects. */
 export const parseSendToEmails = (sendTo) => {
     const raw = Array.isArray(sendTo) ? sendTo : sendTo != null && sendTo !== '' ? [sendTo] : [];
@@ -444,32 +450,36 @@ export const parseSendDetailsToForForm = (value) => {
         .filter((x) => x && x.name && x.name !== '[object Object]');
 };
 
-/** Unit product price from cart/catalog item (price range or discount). */
-export const getCartItemBaseUnit = (item) => {
-    const quantity = Number(item?.quantity) || 0;
-    const priceRange = item?.priceRange?.find(
-        (range) =>
-            quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
-    );
-    return priceRange
-        ? parseFloat(priceRange.price)
-        : Number(item?.discountPrice) || 0;
-};
+/** Unit product price from cart/catalog item (company price range or discount). */
+export const getCartItemBaseUnit = (item, companyId) =>
+    getProductUnitPrice(item, item?.quantity, companyId ?? item?.pricingCompanyId);
 
-/** Line total for a cart item: (base × qty) + delivery + installation. */
-export const getCartItemLineTotal = (item) => {
+/** Line total for a cart item: (base × qty) + GST + delivery + installation. */
+export const getCartItemLineTotal = (item, companyId) => {
     const qty = Number(item?.quantity) || 0;
-    const base = getCartItemBaseUnit(item);
+    const base = getCartItemBaseUnit(item, companyId);
+    const taxable = base * qty;
+    const gstPercent =
+        item?.gstPercentage != null
+            ? Number(item.gstPercentage) || 0
+            : getProductGstPercent(item?.gstType);
+    const gstAmount =
+        item?.gstAmount != null
+            ? Number(item.gstAmount) || 0
+            : getProductGstAmount(taxable, gstPercent);
     const delivery = Number(item?.deliveryCharge) || 0;
     const install = item?.isInstalation ? Number(item?.installationCost) || 0 : 0;
-    return base * qty + delivery + install;
+    return taxable + gstAmount + delivery + install;
 };
 
 /** Order total from cart items. */
-export const computeOrderAmountFromItems = (orderItems) => {
+export const computeOrderAmountFromItems = (orderItems, companyId) => {
     if (!Array.isArray(orderItems)) return 0;
     return Number(
-        orderItems.reduce((sum, item) => sum + getCartItemLineTotal(item), 0)
+        orderItems.reduce(
+            (sum, item) => sum + getCartItemLineTotal(item, companyId),
+            0
+        )
     );
 };
 
@@ -499,9 +509,14 @@ export const getStoredOrderProductBaseUnit = (product) => {
 export const getStoredOrderProductLineTotal = (product) => {
     const qty = Number(product?.quantity) || 1;
     const base = getStoredOrderProductBaseUnit(product);
+    const taxable = base * qty;
+    const gstAmount =
+        product?.gstAmount != null
+            ? Number(product.gstAmount) || 0
+            : getProductGstAmount(taxable, Number(product?.gstPercentage) || 0);
     const delivery = Number(product?.deliveryCharge) || 0;
     const install = product?.isInstalation ? Number(product?.installationCost) || 0 : 0;
-    return base * qty + delivery + install;
+    return taxable + gstAmount + delivery + install;
 };
 
 /** Sum of line totals for persisted order products. */

@@ -3,7 +3,6 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import Product from "../../components/ProductListing/Product";
 import { useLocation, Link } from "react-router-dom";
 import { toast } from "react-toastify";
-import Spinner from "./../../components/Spinner";
 import axios from "axios";
 import SeoData from "../../SEO/SeoData";
 import SideFilter from "../../components/ProductListing/SideFilter";
@@ -265,7 +264,12 @@ const Products = () => {
                         )}
 
                         {loading ? (
-                            <Spinner />
+                            <div className="flex flex-col items-center justify-center gap-3 min-h-[420px] bg-white rounded-2xl shadow-xl border border-[#e6fbff]">
+                                <div className="w-14 h-14 border-4 border-[#019ee3]/30 border-t-[#019ee3] rounded-full animate-spin" />
+                                <p className="text-sm font-medium text-[#019ee3]">
+                                    Loading products…
+                                </p>
+                            </div>
                         ) : (
                             products?.length !== 0 && (
                                 <div className="flex flex-col gap-2 pb-4 w-full bg-white rounded-2xl shadow-xl border border-[#e6fbff]">

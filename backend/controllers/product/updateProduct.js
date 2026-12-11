@@ -78,6 +78,8 @@ const updateProduct = async (req, res) => {
         if (body.warranty !== undefined) product.warranty = body.warranty;
         if (body.corpcultureWarranty !== undefined) product.corpcultureWarranty = body.corpcultureWarranty;
         if (body.orderReferenceNo !== undefined) product.orderReferenceNo = body.orderReferenceNo;
+        if (body.hsn !== undefined) product.hsn = body.hsn;
+        if (Array.isArray(body.gstType)) product.gstType = body.gstType;
         product.stock = body.stock || product.stock;
         product.category = body.category || product.category;
         product.description = body.description || product.description;

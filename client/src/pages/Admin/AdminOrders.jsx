@@ -964,6 +964,18 @@ const AdminOrders = () => {
                                                                 >
                                                                     {invoiceLoadingKey === `${order._id}-download` ? "Downloading…" : "Download invoice"}
                                                                 </button>
+                                                                <Link
+                                                                    to={`../addSalesInvoice?invoiceType=invoice&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
+                                                                    className="px-2 py-1 text-xs font-semibold rounded-md bg-[#019ee3] text-white hover:opacity-90 text-center whitespace-nowrap"
+                                                                >
+                                                                    Create Invoice
+                                                                </Link>
+                                                                <Link
+                                                                    to={`../addSalesInvoice?invoiceType=quotation&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
+                                                                    className="px-2 py-1 text-xs font-semibold rounded-md border border-[#019ee3] text-[#019ee3] bg-white hover:bg-[#e6fbff] text-center whitespace-nowrap"
+                                                                >
+                                                                    Create Quotation
+                                                                </Link>
                                                             </div>
                                                         </td>
                                                     ) : null}

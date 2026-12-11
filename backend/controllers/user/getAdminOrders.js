@@ -101,9 +101,10 @@ const getAdminOrders = async (req, res) => {
 
         // Fetch orders with pagination and populate necessary fields
         const populatedOrder = await orderModel.find(findQuery)
-            .populate("buyer", "name _id")
+            .populate("buyer", "name email phone _id")
+            .populate("companyId", "companyName contactPersons serviceDeliveryAddresses")
             .populate({ path: "products.seller", model: userModel })
-            .populate("employeeId", "name _id")
+            .populate("employeeId", "name _id userId email")
             .sort({ createdAt: -1 }) // Sort by creation date, newest first
             .skip(skip)
             .limit(parseInt(limit));

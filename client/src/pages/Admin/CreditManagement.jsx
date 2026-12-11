@@ -9,9 +9,52 @@ import {
 } from '@mui/material';
 import toast from 'react-hot-toast';
 import AddIcon from '@mui/icons-material/Add';
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
 import TrashStatusToggle from '../../components/TrashStatusToggle';
 import TrashActions from '../../components/TrashActions';
 import { buildTrashListUrl, restoreFromTrash, isTrashView } from '../../utils/trashApi';
+
+const normalizePhone = (value) => String(value || '').replace(/\D/g, '');
+const employeeKey = (emp) => {
+    const mobile = normalizePhone(emp?.mobile);
+    const email = String(emp?.email || '').trim().toLowerCase();
+    return mobile || email || String(emp?.name || '').trim().toLowerCase();
+};
+
+const buildEmployeeList = (company, savedEmployees = []) => {
+    const contacts = Array.isArray(company?.contactPersons) ? company.contactPersons : [];
+    const saved = Array.isArray(savedEmployees) ? savedEmployees : [];
+
+    const fromCompany = contacts.map((person) => {
+        const key = employeeKey(person);
+        const matched = saved.find((emp) => employeeKey(emp) === key);
+        return {
+            name: person?.name || '',
+            mobile: person?.mobile || '',
+            email: person?.email || '',
+            designation: person?.designation || '',
+            status: matched?.status || 'Pending',
+        };
+    });
+
+    // Keep any saved employees no longer on the company contact list
+    saved.forEach((emp) => {
+        const key = employeeKey(emp);
+        if (!key) return;
+        if (!fromCompany.some((row) => employeeKey(row) === key)) {
+            fromCompany.push({
+                name: emp?.name || '',
+                mobile: emp?.mobile || '',
+                email: emp?.email || '',
+                designation: emp?.designation || '',
+                status: emp?.status || 'Pending',
+            });
+        }
+    });
+
+    return fromCompany;
+};
 
 const CreditManagement = () => {
     const { auth } = useAuth();
@@ -27,11 +70,13 @@ const CreditManagement = () => {
     // Filter states
     const [selectedCompanyId, setSelectedCompanyId] = useState('');
     const [creditTypeFilter, setCreditTypeFilter] = useState('');
+    const [creditCategoryFilter, setCreditCategoryFilter] = useState('');
     const [fromDate, setFromDate] = useState('');
     const [toDate, setToDate] = useState('');
     const [appliedFilters, setAppliedFilters] = useState({
         companyId: '',
         creditType: '',
+        creditCategory: '',
         fromDate: '',
         toDate: ''
     });
@@ -43,8 +88,10 @@ const CreditManagement = () => {
         companyId: '',
         amount: '',
         description: '',
-        creditType: 'Given'
+        creditType: 'Given',
+        creditCategory: 'Sales',
     });
+    const [allowedEmployees, setAllowedEmployees] = useState([]);
     const [formLoading, setFormLoading] = useState(false);
     const [viewMode, setViewMode] = useState('active');
 
@@ -72,6 +119,18 @@ const CreditManagement = () => {
         }
     }, [auth?.token]);
 
+    // Refresh employee list once companies are available in the open modal
+    useEffect(() => {
+        if (!modalOpen || !formData.companyId || formData.creditType !== 'Given') return;
+        if (!companies.length) return;
+        syncEmployeesForCompany(
+            formData.companyId,
+            editingCredit?.allowedEmployees || allowedEmployees,
+            formData.creditType
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [companies, modalOpen]);
+
     // Fetch credits
     useEffect(() => {
         const fetchCredits = async () => {
@@ -82,6 +141,7 @@ const CreditManagement = () => {
                     limit: rowsPerPage,
                     companyId: appliedFilters.companyId || '',
                     creditType: appliedFilters.creditType || '',
+                    creditCategory: appliedFilters.creditCategory || '',
                     fromDate: appliedFilters.fromDate || '',
                     toDate: appliedFilters.toDate || '',
                 }).toString();
@@ -128,6 +188,7 @@ const CreditManagement = () => {
         setAppliedFilters({
             companyId: selectedCompanyId,
             creditType: creditTypeFilter,
+            creditCategory: creditCategoryFilter,
             fromDate: fromDate,
             toDate: toDate
         });
@@ -137,34 +198,51 @@ const CreditManagement = () => {
     const handleClearFilters = () => {
         setSelectedCompanyId('');
         setCreditTypeFilter('');
+        setCreditCategoryFilter('');
         setFromDate('');
         setToDate('');
         setAppliedFilters({
             companyId: '',
             creditType: '',
+            creditCategory: '',
             fromDate: '',
             toDate: ''
         });
         setPage(0);
     };
 
+    const syncEmployeesForCompany = (companyId, savedEmployees = [], creditType = 'Given') => {
+        if (!companyId || creditType !== 'Given') {
+            setAllowedEmployees([]);
+            return;
+        }
+        const company = companies.find((c) => String(c._id) === String(companyId));
+        setAllowedEmployees(buildEmployeeList(company, savedEmployees));
+    };
+
     const handleOpenModal = (credit = null) => {
         if (credit) {
+            const companyId = credit.companyId._id || credit.companyId;
+            const creditType = credit.creditType || 'Given';
             setEditingCredit(credit);
             setFormData({
-                companyId: credit.companyId._id || credit.companyId,
+                companyId,
                 amount: credit.amount.toString(),
                 description: credit.description || '',
-                creditType: credit.creditType || 'Given'
+                creditType,
+                creditCategory: credit.creditCategory || 'Sales',
             });
+            syncEmployeesForCompany(companyId, credit.allowedEmployees || [], creditType);
         } else {
             setEditingCredit(null);
             setFormData({
                 companyId: '',
                 amount: '',
                 description: '',
-                creditType: 'Given'
+                creditType: 'Given',
+                creditCategory: 'Sales',
             });
+            setAllowedEmployees([]);
         }
         setModalOpen(true);
     };
@@ -176,15 +254,46 @@ const CreditManagement = () => {
             companyId: '',
             amount: '',
             description: '',
-            creditType: 'Given'
+            creditType: 'Given',
+            creditCategory: 'Sales',
         });
+        setAllowedEmployees([]);
     };
 
     const handleFormChange = (e) => {
-        setFormData({
-            ...formData,
-            [e.target.name]: e.target.value
+        const { name, value } = e.target;
+        setFormData((prev) => {
+            const next = { ...prev, [name]: value };
+            if (name === 'companyId') {
+                syncEmployeesForCompany(value, [], next.creditType);
+            }
+            if (name === 'creditType') {
+                syncEmployeesForCompany(
+                    next.companyId,
+                    editingCredit?.allowedEmployees || [],
+                    value
+                );
+            }
+            return next;
         });
+    };
+
+    const handleEmployeeStatus = (index, status) => {
+        setAllowedEmployees((prev) =>
+            prev.map((emp, i) => (i === index ? { ...emp, status } : emp))
+        );
+    };
+
+    const handleApproveAllEmployees = () => {
+        setAllowedEmployees((prev) =>
+            prev.map((emp) => ({ ...emp, status: 'Approved' }))
+        );
+    };
+
+    const handleRejectAllEmployees = () => {
+        setAllowedEmployees((prev) =>
+            prev.map((emp) => ({ ...emp, status: 'Rejected' }))
+        );
     };
 
     const handleSubmit = async (e) => {
@@ -202,15 +311,21 @@ const CreditManagement = () => {
 
         setFormLoading(true);
         try {
+            const payload = {
+                companyId: formData.companyId,
+                amount: parseFloat(formData.amount),
+                description: formData.description,
+                creditType: formData.creditType,
+                creditCategory: formData.creditCategory || 'Sales',
+                allowedEmployees:
+                    formData.creditType === 'Given' ? allowedEmployees : [],
+            };
+
             if (editingCredit) {
                 // Update credit
                 await axios.put(
                     `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/update/${editingCredit._id}`,
-                    {
-                        amount: parseFloat(formData.amount),
-                        description: formData.description,
-                        creditType: formData.creditType
-                    },
+                    payload,
                     { headers: { Authorization: auth.token } }
                 );
                 toast.success('Credit updated successfully!');
@@ -218,7 +333,7 @@ const CreditManagement = () => {
                 // Create credit
                 await axios.post(
                     `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/create`,
-                    formData,
+                    payload,
                     { headers: { Authorization: auth.token } }
                 );
                 toast.success('Credit added successfully!');
@@ -230,6 +345,7 @@ const CreditManagement = () => {
                 limit: rowsPerPage,
                 companyId: appliedFilters.companyId || '',
                 creditType: appliedFilters.creditType || '',
+                creditCategory: appliedFilters.creditCategory || '',
                 fromDate: appliedFilters.fromDate || '',
                 toDate: appliedFilters.toDate || '',
             }).toString();
@@ -269,6 +385,7 @@ const CreditManagement = () => {
                 limit: rowsPerPage,
                 companyId: appliedFilters.companyId || '',
                 creditType: appliedFilters.creditType || '',
+                creditCategory: appliedFilters.creditCategory || '',
                 fromDate: appliedFilters.fromDate || '',
                 toDate: appliedFilters.toDate || '',
             }).toString();
@@ -306,6 +423,7 @@ const CreditManagement = () => {
                     limit: rowsPerPage,
                     companyId: appliedFilters.companyId || '',
                     creditType: appliedFilters.creditType || '',
+                    creditCategory: appliedFilters.creditCategory || '',
                     fromDate: appliedFilters.fromDate || '',
                     toDate: appliedFilters.toDate || '',
                 }).toString();
@@ -417,6 +535,21 @@ const CreditManagement = () => {
                         </FormControl>
                     </Grid>
                     <Grid item xs={12} sm={6} md={2}>
+                        <FormControl fullWidth size="small">
+                            <InputLabel>Category</InputLabel>
+                            <Select
+                                value={creditCategoryFilter}
+                                onChange={(e) => setCreditCategoryFilter(e.target.value)}
+                                label="Category"
+                            >
+                                <MenuItem value="">All Categories</MenuItem>
+                                <MenuItem value="Sales">Sales</MenuItem>
+                                <MenuItem value="Service">Service</MenuItem>
+                                <MenuItem value="Rental">Rental</MenuItem>
+                            </Select>
+                        </FormControl>
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={2}>
                         <TextField
                             fullWidth
                             label="From Date"
@@ -477,6 +610,8 @@ const CreditManagement = () => {
                                         <TableCell sx={{ color: 'white' }}>Company</TableCell>
                                         <TableCell sx={{ color: 'white' }}>Amount</TableCell>
                                         <TableCell sx={{ color: 'white' }}>Type</TableCell>
+                                        <TableCell sx={{ color: 'white' }}>Category</TableCell>
+                                        <TableCell sx={{ color: 'white' }}>Approved Employees</TableCell>
                                         <TableCell sx={{ color: 'white' }}>Description</TableCell>
                                         <TableCell sx={{ color: 'white' }}>Created By</TableCell>
                                         {isTrashView(viewMode) ? <TableCell sx={{ color: 'white' }}>Record Status</TableCell> : null}
@@ -506,6 +641,64 @@ const CreditManagement = () => {
                                                     }
                                                     variant="outlined"
                                                 />
+                                            </TableCell>
+                                            <TableCell>
+                                                <Chip
+                                                    label={credit.creditCategory || 'Sales'}
+                                                    size="small"
+                                                    color={
+                                                        (credit.creditCategory || 'Sales') === 'Sales'
+                                                            ? 'primary'
+                                                            : (credit.creditCategory || 'Sales') === 'Service'
+                                                              ? 'secondary'
+                                                              : 'default'
+                                                    }
+                                                    variant="outlined"
+                                                />
+                                            </TableCell>
+                                            <TableCell>
+                                                {credit.creditType === 'Given' ? (
+                                                    (() => {
+                                                        const approved = (credit.allowedEmployees || []).filter(
+                                                            (emp) => emp.status === 'Approved'
+                                                        );
+                                                        if (!(credit.allowedEmployees || []).length) {
+                                                            return (
+                                                                <Typography variant="body2" color="text.secondary">
+                                                                    All company employees
+                                                                </Typography>
+                                                            );
+                                                        }
+                                                        if (!approved.length) {
+                                                            return (
+                                                                <Typography variant="body2" color="error">
+                                                                    None approved
+                                                                </Typography>
+                                                            );
+                                                        }
+                                                        return (
+                                                            <Box display="flex" flexWrap="wrap" gap={0.5}>
+                                                                {approved.slice(0, 3).map((emp, idx) => (
+                                                                    <Chip
+                                                                        key={`${emp.mobile || emp.email}-${idx}`}
+                                                                        label={emp.name || emp.mobile || emp.email}
+                                                                        size="small"
+                                                                        color="success"
+                                                                        variant="outlined"
+                                                                    />
+                                                                ))}
+                                                                {approved.length > 3 && (
+                                                                    <Chip
+                                                                        label={`+${approved.length - 3}`}
+                                                                        size="small"
+                                                                    />
+                                                                )}
+                                                            </Box>
+                                                        );
+                                                    })()
+                                                ) : (
+                                                    '—'
+                                                )}
                                             </TableCell>
                                             <TableCell>{credit.description || 'N/A'}</TableCell>
                                             <TableCell>
@@ -543,7 +736,7 @@ const CreditManagement = () => {
             </Paper>
 
             {/* Add/Edit Credit Modal */}
-            <Dialog open={modalOpen} onClose={handleCloseModal} maxWidth="sm" fullWidth>
+            <Dialog open={modalOpen} onClose={handleCloseModal} maxWidth="md" fullWidth>
                 <DialogTitle>
                     {editingCredit ? 'Edit Credit' : 'Add New Credit'}
                 </DialogTitle>
@@ -557,12 +750,7 @@ const CreditManagement = () => {
                                     value={formData.companyId}
                                     onChange={handleFormChange}
                                     label="Company"
-                                    disabled={companiesLoading}
-                                    endAdornment={companiesLoading ? (
-                                        <Box sx={{ display: 'flex', alignItems: 'center', pr: 2 }}>
-                                            <CircularProgress size={20} />
-                                        </Box>
-                                    ) : null}
+                                    disabled={companiesLoading || !!editingCredit}
                                 >
                                     {companiesLoading ? (
                                         <MenuItem disabled>
@@ -601,6 +789,22 @@ const CreditManagement = () => {
                                     <MenuItem value="Adjusted">Adjusted</MenuItem>
                                 </Select>
                             </FormControl>
+                            <FormControl fullWidth required>
+                                <InputLabel>Credit For</InputLabel>
+                                <Select
+                                    name="creditCategory"
+                                    value={formData.creditCategory || 'Sales'}
+                                    onChange={handleFormChange}
+                                    label="Credit For"
+                                >
+                                    <MenuItem value="Sales">Sales (Product purchase)</MenuItem>
+                                    <MenuItem value="Service">Service</MenuItem>
+                                    <MenuItem value="Rental">Rental</MenuItem>
+                                </Select>
+                            </FormControl>
+                            <Typography variant="caption" color="text.secondary">
+                                Only Sales credit can be used for product purchase checkout.
+                            </Typography>
                             <TextField
                                 name="description"
                                 label="Description"
@@ -610,6 +814,104 @@ const CreditManagement = () => {
                                 multiline
                                 rows={3}
                             />
+
+                            {formData.creditType === 'Given' && formData.companyId && (
+                                <Box className="rounded-xl border border-[#cfeef8] bg-[#f7fafd] p-3">
+                                    <Box className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                        <Box>
+                                            <Typography variant="subtitle1" className="font-semibold text-[#019ee3]">
+                                                Who can use this credit
+                                            </Typography>
+                                            <Typography variant="body2" color="text.secondary">
+                                                Approve or reject employees from the selected company.
+                                                {formData.creditCategory === 'Sales'
+                                                    ? ' Approved users can use this for product purchase.'
+                                                    : ` This is ${formData.creditCategory} credit (not for product purchase).`}
+                                            </Typography>
+                                        </Box>
+                                        <Box className="flex gap-2">
+                                            <Button
+                                                size="small"
+                                                variant="outlined"
+                                                color="success"
+                                                startIcon={<CheckIcon />}
+                                                onClick={handleApproveAllEmployees}
+                                                disabled={!allowedEmployees.length}
+                                            >
+                                                Approve All
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                variant="outlined"
+                                                color="error"
+                                                startIcon={<CloseIcon />}
+                                                onClick={handleRejectAllEmployees}
+                                                disabled={!allowedEmployees.length}
+                                            >
+                                                Reject All
+                                            </Button>
+                                        </Box>
+                                    </Box>
+
+                                    {!allowedEmployees.length ? (
+                                        <Typography variant="body2" color="text.secondary">
+                                            No employees found for this company. Add contact persons on the company profile.
+                                        </Typography>
+                                    ) : (
+                                        <div className="flex flex-col gap-2">
+                                            {allowedEmployees.map((emp, index) => (
+                                                <Box
+                                                    key={`${employeeKey(emp)}-${index}`}
+                                                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white border border-[#e6fbff] px-3 py-2"
+                                                >
+                                                    <Box>
+                                                        <Typography variant="body1" className="font-medium">
+                                                            {emp.name || 'Unnamed'}
+                                                        </Typography>
+                                                        <Typography variant="body2" color="text.secondary">
+                                                            {[emp.mobile, emp.email, emp.designation]
+                                                                .filter(Boolean)
+                                                                .join(' · ') || 'No contact details'}
+                                                        </Typography>
+                                                    </Box>
+                                                    <Box className="flex items-center gap-2">
+                                                        <Chip
+                                                            size="small"
+                                                            label={emp.status}
+                                                            color={
+                                                                emp.status === 'Approved'
+                                                                    ? 'success'
+                                                                    : emp.status === 'Rejected'
+                                                                      ? 'error'
+                                                                      : 'default'
+                                                            }
+                                                            variant={emp.status === 'Pending' ? 'outlined' : 'filled'}
+                                                        />
+                                                        <Button
+                                                            size="small"
+                                                            variant={emp.status === 'Approved' ? 'contained' : 'outlined'}
+                                                            color="success"
+                                                            startIcon={<CheckIcon />}
+                                                            onClick={() => handleEmployeeStatus(index, 'Approved')}
+                                                        >
+                                                            Approve
+                                                        </Button>
+                                                        <Button
+                                                            size="small"
+                                                            variant={emp.status === 'Rejected' ? 'contained' : 'outlined'}
+                                                            color="error"
+                                                            startIcon={<CloseIcon />}
+                                                            onClick={() => handleEmployeeStatus(index, 'Rejected')}
+                                                        >
+                                                            Reject
+                                                        </Button>
+                                                    </Box>
+                                                </Box>
+                                            ))}
+                                        </div>
+                                    )}
+                                </Box>
+                            )}
                         </div>
                     </DialogContent>
                     <DialogActions>

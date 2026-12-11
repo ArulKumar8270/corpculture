@@ -22,6 +22,11 @@ import { useFrontHomeSettings } from '../../hooks/useFrontHomeSettings';
 import { getCompanyShippingDefaults } from '../../utils/companyShipping';
 import { getApiBaseUrl } from '../../services/api';
 import { computeOrderAmountFromItems } from '../../utils/orderAmountUtil';
+import {
+  getProductGstAmount,
+  getProductGstPercent,
+  getProductUnitPrice,
+} from '../../utils/productPricing';
 import * as WebBrowser from 'expo-web-browser';
 import QRCode from 'react-native-qrcode-svg';
 
@@ -155,7 +160,7 @@ const ShippingScreen = () => {
 
   const activeCompanyId =
     selectedCompany && selectedCompany !== 'new' ? selectedCompany : null;
-  const orderTotal = computeOrderAmountFromItems(cartItems);
+  const orderTotal = computeOrderAmountFromItems(cartItems, activeCompanyId);
   const canUseCompanyCredit =
     sales?.creditOptionEnabled && !!activeCompanyId && availableCredit > 0;
   const creditCoversOrder = availableCredit >= orderTotal;
@@ -169,7 +174,7 @@ const ShippingScreen = () => {
       }
       try {
         const { data } = await axios.get(`${getApiBaseUrl()}/credit/balance`, {
-          params: { companyId: activeCompanyId },
+          params: { companyId: activeCompanyId, category: 'Sales' },
           headers: { Authorization: token },
         });
         const balance = Number(data?.summary?.availableCredit) || 0;
@@ -234,22 +239,18 @@ const ShippingScreen = () => {
     }
   };
 
-  // Helper function to get the correct price for an item based on quantity
-  const getPrice = (item: any) => {
-    const quantity = item.quantity || 0;
-    const priceRange = item.priceRange?.find(
-      (range: any) =>
-        quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
-    );
-    return priceRange
-      ? parseFloat(priceRange.price)
-      : item.discountPrice || item.price || 0;
-  };
+  const getPrice = (item: any) =>
+    getProductUnitPrice(item, item.quantity || 0, activeCompanyId);
 
-  // Calculate price details
   const subtotal = cartItems.reduce((sum: number, item: any) => {
     const itemPrice = getPrice(item);
     return sum + itemPrice * (item.quantity || 0);
+  }, 0);
+
+  const totalGst = cartItems.reduce((sum: number, item: any) => {
+    const taxable = getPrice(item) * (item.quantity || 0);
+    const gstPercent = getProductGstPercent(item?.gstType);
+    return sum + getProductGstAmount(taxable, gstPercent);
   }, 0);
 
   const totalDiscount = cartItems.reduce((sum: number, item: any) => {
@@ -266,7 +267,8 @@ const ShippingScreen = () => {
     return sum + (item.isInstalation ? item.installationCost || 0 : 0);
   }, 0);
 
-  const totalAmount = subtotal + totalDeliveryCharges + totalInstallationCharges;
+  const totalAmount =
+    subtotal + totalGst + totalDeliveryCharges + totalInstallationCharges;
 
   const getCheckoutPayload = () => {
     if (!user || !token) {
@@ -725,6 +727,10 @@ const ShippingScreen = () => {
               Price ({cartItems.length} item)
             </Text>
             <Text style={styles.priceValue}>₹{subtotal.toFixed(2)}</Text>
+          </View>
+          <View style={styles.priceRow}>
+            <Text style={styles.priceLabel}>GST</Text>
+            <Text style={styles.priceValue}>₹{totalGst.toFixed(2)}</Text>
           </View>
           {totalDiscount > 0 && (
             <View style={styles.priceRow}>

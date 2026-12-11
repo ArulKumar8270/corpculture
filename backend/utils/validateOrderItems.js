@@ -4,9 +4,13 @@ import {
     computeOrderAmountFromItems,
     getCartItemBaseUnit,
 } from "./orderAmountUtil.js";
+import {
+    getProductGstAmount,
+    getProductGstPercent,
+} from "./productPricing.js";
 
 /** Build a trusted cart line from database product + client quantity. */
-export const resolveServerCartItem = (dbProduct, clientItem) => {
+export const resolveServerCartItem = (dbProduct, clientItem, companyId) => {
     const quantity = Number(clientItem?.quantity) || 0;
     if (quantity <= 0) {
         throw new Error(`Invalid quantity for product "${dbProduct.name}"`);
@@ -14,6 +18,18 @@ export const resolveServerCartItem = (dbProduct, clientItem) => {
     if (quantity > dbProduct.stock) {
         throw new Error(`Insufficient stock for "${dbProduct.name}"`);
     }
+
+    const gstPercentage = getProductGstPercent(dbProduct.gstType);
+    const unitPrice = getCartItemBaseUnit(
+        {
+            priceRange: dbProduct.priceRange,
+            discountPrice: dbProduct.discountPrice,
+            price: dbProduct.price,
+            quantity,
+        },
+        companyId
+    );
+    const gstAmount = getProductGstAmount(unitPrice * quantity, gstPercentage);
 
     return {
         name: dbProduct.name,
@@ -27,6 +43,10 @@ export const resolveServerCartItem = (dbProduct, clientItem) => {
         installationCost: dbProduct.isInstalation
             ? Number(dbProduct.installationCost) || 0
             : 0,
+        gstType: dbProduct.gstType,
+        gstPercentage,
+        gstAmount,
+        pricingCompanyId: companyId || "default",
         quantity,
         productId: dbProduct._id,
         seller: dbProduct.seller,
@@ -41,10 +61,12 @@ export const mapValidatedOrderItems = (validatedItems) =>
         sendInvoice: product.sendInvoice,
         isInstalation: product.isInstalation,
         brandName: product.brandName,
-        price: getCartItemBaseUnit(product),
+        price: getCartItemBaseUnit(product, product.pricingCompanyId),
         discountPrice: product.discountPrice,
         deliveryCharge: product.deliveryCharge,
         installationCost: product.installationCost,
+        gstPercentage: Number(product.gstPercentage) || 0,
+        gstAmount: Number(product.gstAmount) || 0,
         quantity: product.quantity,
         productId: product.productId,
         seller: product.seller
@@ -56,7 +78,7 @@ export const mapValidatedOrderItems = (validatedItems) =>
  * Recompute order totals from database product prices (never trust client prices).
  * Returns { items, amount } or { error }.
  */
-export const validateAndPriceOrderItems = async (orderItems) => {
+export const validateAndPriceOrderItems = async (orderItems, companyId) => {
     if (!Array.isArray(orderItems) || orderItems.length === 0) {
         return { error: "No order items provided" };
     }
@@ -68,19 +90,21 @@ export const validateAndPriceOrderItems = async (orderItems) => {
             return { error: "Invalid product ID in order" };
         }
 
-        const dbProduct = await productModel.findById(productId);
+        const dbProduct = await productModel
+            .findById(productId)
+            .populate("gstType");
         if (!dbProduct) {
             return { error: `Product not found: ${productId}` };
         }
 
         try {
-            validated.push(resolveServerCartItem(dbProduct, item));
+            validated.push(resolveServerCartItem(dbProduct, item, companyId));
         } catch (err) {
             return { error: err.message };
         }
     }
 
-    const amount = computeOrderAmountFromItems(validated);
+    const amount = computeOrderAmountFromItems(validated, companyId);
     if (!(amount > 0)) {
         return { error: "Order amount must be greater than 0" };
     }

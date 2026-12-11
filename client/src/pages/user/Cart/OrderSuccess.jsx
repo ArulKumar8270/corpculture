@@ -145,20 +145,27 @@ const OrderSuccess = () => {
 
     const commissionCalculation = (cartItems, amount) => {
         const totalCommission = cartItems.reduce((sum, item) => {
+            const companyId = item?.pricingCompanyId || null;
+            const ranges = (item?.priceRange || []).filter((range) => {
+                if (!companyId || companyId === "default") {
+                    return !range.companyId || range.companyId === "default" || range.isDefault;
+                }
+                return String(range.companyId) === String(companyId);
+            });
             const quantity = item.quantity || 0;
-
-            // Find the matching price range, which contains the commission value
-            const priceRange = item.priceRange?.find(
-                (range) => quantity >= parseFloat(range.from) && quantity <= parseFloat(range.to)
-            );
-
-            // Extract commission percentage from the found range, or default to 0
-            const commissionPercent = priceRange ? parseFloat(priceRange.commission) : 0;
-
-            // Calculate the commission for the current item
-            // Note: This uses the 'amount' parameter from your original function.
+            const matched =
+                ranges.find(
+                    (range) =>
+                        quantity >= parseFloat(range.from) &&
+                        quantity <= parseFloat(range.to)
+                ) ||
+                item.priceRange?.find(
+                    (range) =>
+                        quantity >= parseFloat(range.from) &&
+                        quantity <= parseFloat(range.to)
+                );
+            const commissionPercent = matched ? parseFloat(matched.commission) || 0 : 0;
             const commissionAmount = (amount * commissionPercent) / 100;
-
             return sum + commissionAmount;
         }, 0);
         return Number(totalCommission);
