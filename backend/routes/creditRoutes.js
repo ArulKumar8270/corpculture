@@ -10,6 +10,11 @@ import {
     deleteCredit,
     restoreCredit
 } from "../controllers/credit/creditController.js";
+import {
+    sendCreditCheckoutOtp,
+    verifyCreditCheckoutOtp,
+    getSmsCreditsForAdmin,
+} from "../controllers/credit/creditOtpController.js";
 
 const router = express.Router();
 
@@ -18,6 +23,11 @@ router.post("/create", requireSignIn, isAdminOrEmployee, createCredit);
 
 // Get available credit for logged-in company user || GET
 router.get("/balance", requireSignIn, getMyCompanyCreditBalance);
+
+// OTP for credit checkout, sent to the logged-in employee mobile number
+router.post("/otp/send", requireSignIn, sendCreditCheckoutOtp);
+router.post("/otp/verify", requireSignIn, verifyCreditCheckoutOtp);
+router.get("/sms-credits", requireSignIn, isAdminOrEmployee, getSmsCreditsForAdmin);
 
 // Get All Credits || GET
 router.get("/all", requireSignIn, isAdminOrEmployee, getAllCredits);

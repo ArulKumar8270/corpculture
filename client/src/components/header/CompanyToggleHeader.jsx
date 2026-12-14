@@ -31,7 +31,7 @@ const CompanyToggleHeader = () => {
             (c) => String(c._id) === String(selectedCompany)
         );
         if (company) {
-            storeCompanyShippingInfo(company, auth?.user?.phone);
+            storeCompanyShippingInfo(company, auth?.user);
         }
     }, [selectedCompany, companyDetails, auth?.user?.phone]);
 

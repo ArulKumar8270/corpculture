@@ -19,7 +19,7 @@ import Toast from 'react-native-toast-message';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFrontHomeSettings } from '../../hooks/useFrontHomeSettings';
-import { getCompanyShippingDefaults } from '../../utils/companyShipping';
+import { getCompanyShippingDefaults, getLoggedInEmployeePhone } from '../../utils/companyShipping';
 import { getApiBaseUrl } from '../../services/api';
 import { computeOrderAmountFromItems } from '../../utils/orderAmountUtil';
 import {
@@ -77,6 +77,11 @@ const ShippingScreen = () => {
   const { items: cartItems } = useSelector((state: RootState) => state.cart);
   const { sales } = useFrontHomeSettings();
   const [payOnCredit, setPayOnCredit] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [otpPreview, setOtpPreview] = useState('');
+  const [otpPhoneMasked, setOtpPhoneMasked] = useState('');
+  const [sendingOtp, setSendingOtp] = useState(false);
 
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
@@ -87,6 +92,7 @@ const ShippingScreen = () => {
   const [phoneNo, setPhoneNo] = useState('');
   const [orderReferenceNo, setOrderReferenceNo] = useState('');
   const [availableCredit, setAvailableCredit] = useState(0);
+  const [unlimitedCredit, setUnlimitedCredit] = useState(false);
   const [statePickerVisible, setStatePickerVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -98,7 +104,7 @@ const ShippingScreen = () => {
   const pollCancelledRef = useRef(false);
 
   const applyCompanyToShipping = async (company: any) => {
-    const defaults = getCompanyShippingDefaults(company, user?.phone);
+    const defaults = getCompanyShippingDefaults(company, user);
     if (!defaults) return;
     setAddress(defaults.address);
     setCity(defaults.city);
@@ -156,19 +162,25 @@ const ShippingScreen = () => {
 
     lastAppliedCompanyRef.current = selectedCompany;
     applyCompanyToShipping(company);
-  }, [companyDetails, selectedCompany, user?.phone]);
+  }, [companyDetails, selectedCompany, user?.phone, user?.email]);
+
+  useEffect(() => {
+    const employeePhone = getLoggedInEmployeePhone(null, user);
+    if (employeePhone) setPhoneNo(employeePhone);
+  }, [user?.phone]);
 
   const activeCompanyId =
     selectedCompany && selectedCompany !== 'new' ? selectedCompany : null;
   const orderTotal = computeOrderAmountFromItems(cartItems, activeCompanyId);
   const canUseCompanyCredit =
-    sales?.creditOptionEnabled && !!activeCompanyId && availableCredit > 0;
-  const creditCoversOrder = availableCredit >= orderTotal;
+    sales?.creditOptionEnabled && !!activeCompanyId && (unlimitedCredit || availableCredit > 0);
+  const creditCoversOrder = unlimitedCredit || availableCredit >= orderTotal;
 
   useEffect(() => {
     const fetchCreditBalance = async () => {
       if (!token || !activeCompanyId) {
         setAvailableCredit(0);
+        setUnlimitedCredit(false);
         if (payOnCredit) setPayOnCredit(false);
         return;
       }
@@ -178,11 +190,14 @@ const ShippingScreen = () => {
           headers: { Authorization: token },
         });
         const balance = Number(data?.summary?.availableCredit) || 0;
+        const unlimited = Boolean(data?.unlimited || data?.summary?.unlimited);
         setAvailableCredit(balance);
-        if (balance <= 0 && payOnCredit) setPayOnCredit(false);
+        setUnlimitedCredit(unlimited);
+        if (!unlimited && balance <= 0 && payOnCredit) setPayOnCredit(false);
       } catch (error) {
         console.error('Error fetching credit balance:', error);
         setAvailableCredit(0);
+        setUnlimitedCredit(false);
         if (payOnCredit) setPayOnCredit(false);
       }
     };
@@ -199,7 +214,7 @@ const ShippingScreen = () => {
         setState(shippingInfo.state || '');
         setLandmark(shippingInfo.landmark || '');
         setPincode(shippingInfo.pincode || '');
-        setPhoneNo(shippingInfo.phoneNo || '');
+        setPhoneNo(getLoggedInEmployeePhone(null, user) || shippingInfo.phoneNo || '');
       }
       const storedRef = await AsyncStorage.getItem('orderReferenceNo');
       if (storedRef) setOrderReferenceNo(storedRef);
@@ -557,35 +572,121 @@ const ShippingScreen = () => {
     await verifyPendingPayment(hdfcOrderId);
   };
 
+  const handleSendCreditOtp = async () => {
+    const checkout = getCheckoutPayload();
+    if (!checkout) return;
+    if (!activeCompanyId) {
+      Toast.show({
+        type: 'error',
+        text1: 'Company Required',
+        text2: 'Select your company to use credit',
+      });
+      return;
+    }
+    if (!creditCoversOrder) {
+      Toast.show({
+        type: 'error',
+        text1: 'Insufficient Credit',
+        text2: `Available ₹${availableCredit}, order total ₹${orderTotal}`,
+      });
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      const { data } = await axios.post(
+        `${getApiBaseUrl()}/credit/otp/send`,
+        {},
+        { headers: { Authorization: token } }
+      );
+      if (!data?.success) {
+        Toast.show({
+          type: 'error',
+          text1: 'OTP Failed',
+          text2: data?.message || 'Failed to send OTP',
+        });
+        return;
+      }
+      setOtpSent(true);
+      setOtp('');
+      setOtpPhoneMasked(data.phoneMasked || '');
+      setOtpPreview(data.otpPreview || '');
+      Toast.show({
+        type: 'success',
+        text1: 'OTP Sent',
+        text2: data.message || 'OTP sent to your mobile number',
+      });
+    } catch (error: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'OTP Failed',
+        text2: error.response?.data?.message || 'Failed to send OTP',
+      });
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
   const handleSkipPayment = async () => {
     const checkout = getCheckoutPayload();
     if (!checkout) return;
 
-    if (payOnCredit) {
-      if (!activeCompanyId) {
-        Toast.show({
-          type: 'error',
-          text1: 'Company Required',
-          text2: 'Select your company to use credit',
-        });
-        return;
-      }
-      if (!creditCoversOrder) {
-        Toast.show({
-          type: 'error',
-          text1: 'Insufficient Credit',
-          text2: `Available ₹${availableCredit}, order total ₹${orderTotal}`,
-        });
-        return;
-      }
+    if (!payOnCredit) {
+      Toast.show({
+        type: 'error',
+        text1: 'Payment Required',
+        text2: 'Use Make Payment, or pay with company credit.',
+      });
+      return;
+    }
+    if (!activeCompanyId) {
+      Toast.show({
+        type: 'error',
+        text1: 'Company Required',
+        text2: 'Select your company to use credit',
+      });
+      return;
+    }
+    if (!creditCoversOrder) {
+      Toast.show({
+        type: 'error',
+        text1: 'Insufficient Credit',
+        text2: `Available ₹${availableCredit}, order total ₹${orderTotal}`,
+      });
+      return;
+    }
+    if (!otpSent) {
+      await handleSendCreditOtp();
+      return;
+    }
+    if (String(otp).trim().length !== 6) {
+      Toast.show({
+        type: 'error',
+        text1: 'OTP Required',
+        text2: 'Enter the 6-digit OTP sent to your mobile number',
+      });
+      return;
     }
 
     setLoading(true);
     try {
       await AsyncStorage.setItem('shippingInfo', JSON.stringify(checkout.shippingInfo));
       await AsyncStorage.setItem('orderReferenceNo', checkout.orderReferenceNo);
-      const paymentMethod = payOnCredit ? 'credit' : 'cash';
-      await AsyncStorage.setItem('paymentMethod', paymentMethod);
+      await AsyncStorage.setItem('paymentMethod', 'credit');
+
+      const verifyRes = await axios.post(
+        `${getApiBaseUrl()}/credit/otp/verify`,
+        { otp: String(otp).trim() },
+        { headers: { Authorization: token } }
+      );
+      const creditOtpToken = verifyRes.data?.creditOtpToken;
+      if (!verifyRes.data?.success || !creditOtpToken) {
+        Toast.show({
+          type: 'error',
+          text1: 'OTP Failed',
+          text2: verifyRes.data?.message || 'OTP verification failed',
+        });
+        return;
+      }
 
       const { data } = await axios.post(
         `${getApiBaseUrl()}/user/create-order`,
@@ -593,8 +694,9 @@ const ShippingScreen = () => {
           orderItems: cartItems,
           shippingInfo: checkout.shippingInfo,
           orderReferenceNo: checkout.orderReferenceNo,
-          paymentMethod,
+          paymentMethod: 'credit',
           companyId: activeCompanyId || undefined,
+          creditOtpToken,
         },
         {
           headers: { Authorization: token },
@@ -769,7 +871,13 @@ const ShippingScreen = () => {
         {canUseCompanyCredit && (
           <TouchableOpacity
             style={styles.creditRow}
-            onPress={() => creditCoversOrder && setPayOnCredit(!payOnCredit)}
+            onPress={() => {
+              if (!creditCoversOrder) return;
+              setPayOnCredit(!payOnCredit);
+              setOtpSent(false);
+              setOtp('');
+              setOtpPreview('');
+            }}
             disabled={!creditCoversOrder}
           >
             <Icon
@@ -782,15 +890,47 @@ const ShippingScreen = () => {
                 {sales?.creditLabel || 'Pay on Company Credit'}
               </Text>
               <Text style={styles.creditBalance}>
-                Available credit: ₹{availableCredit.toLocaleString()}
+                Available credit: {unlimitedCredit ? 'Unlimited' : `₹${availableCredit.toLocaleString()}`}
               </Text>
               {!creditCoversOrder && (
                 <Text style={styles.creditWarning}>
                   Order total exceeds available credit
                 </Text>
               )}
+              {payOnCredit && (
+                <Text style={styles.creditBalance}>
+                  OTP will be sent to your logged-in mobile number
+                  {user?.phone ? ` ending ${String(user.phone).slice(-4)}` : ''}.
+                </Text>
+              )}
             </View>
           </TouchableOpacity>
+        )}
+
+        {payOnCredit && otpSent && (
+          <View style={{ marginTop: 8, marginBottom: 8 }}>
+            <TextInput
+              style={styles.input}
+              value={otp}
+              onChangeText={(text) => setOtp(text.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Enter OTP"
+              keyboardType="number-pad"
+              maxLength={6}
+            />
+            {!!otpPhoneMasked && (
+              <Text style={styles.creditBalance}>OTP sent to {otpPhoneMasked}</Text>
+            )}
+            {!!otpPreview && (
+              <Text style={styles.creditWarning}>
+                SMS API is not configured yet. OTP: {otpPreview}
+              </Text>
+            )}
+            <TouchableOpacity onPress={handleSendCreditOtp} disabled={sendingOtp}>
+              <Text style={{ color: '#019ee3', fontWeight: '600', marginTop: 6 }}>
+                {sendingOtp ? 'Sending OTP...' : 'Resend OTP'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
 
         {sales?.showAssuredBadge && (
@@ -839,31 +979,33 @@ const ShippingScreen = () => {
           </View>
         )}
 
-        <TouchableOpacity
-          style={[styles.onlinePaymentButton, (loading || paying) && styles.paymentButtonDisabled]}
-          onPress={handleOnlinePayment}
-          disabled={loading || paying}
-        >
-          {paying ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.paymentButtonText}>Make Payment</Text>
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.paymentButton, (loading || paying) && styles.paymentButtonDisabled]}
-          onPress={handleSkipPayment}
-          disabled={loading || paying}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.paymentButtonText}>
-              {payOnCredit ? 'Place Order (Use Credit)' : 'Place Order (Skip Payment)'}
-            </Text>
-          )}
-        </TouchableOpacity>
+        {payOnCredit ? (
+          <TouchableOpacity
+            style={[styles.paymentButton, (loading || paying || sendingOtp) && styles.paymentButtonDisabled]}
+            onPress={handleSkipPayment}
+            disabled={loading || paying || sendingOtp}
+          >
+            {loading || sendingOtp ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.paymentButtonText}>
+                {otpSent ? 'Verify OTP & Place Order' : 'Send OTP & Use Credit'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={[styles.onlinePaymentButton, (loading || paying) && styles.paymentButtonDisabled]}
+            onPress={handleOnlinePayment}
+            disabled={loading || paying}
+          >
+            {paying ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.paymentButtonText}>Make Payment</Text>
+            )}
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* State Picker Modal */}

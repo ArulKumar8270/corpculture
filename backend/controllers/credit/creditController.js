@@ -21,11 +21,19 @@ export const createCredit = async (req, res) => {
             creditType,
             creditCategory,
             allowedEmployees,
+            unlimitedCredit,
         } = req.body;
         const createdBy = req.user._id;
 
+        const resolvedType = creditType || 'Given';
+        const isUnlimited = Boolean(unlimitedCredit) && resolvedType === 'Given';
+        const resolvedAmount =
+            isUnlimited && (amount === undefined || amount === null || amount === '')
+                ? 0
+                : amount;
+
         // Validate required fields
-        if (!companyId || amount === undefined || amount === null) {
+        if (!companyId || (!isUnlimited && (resolvedAmount === undefined || resolvedAmount === null || resolvedAmount === ''))) {
             return res.status(400).send({
                 success: false,
                 message: "Company ID and amount are required"
@@ -33,7 +41,7 @@ export const createCredit = async (req, res) => {
         }
 
         // Validate amount
-        if (isNaN(amount) || amount < 0) {
+        if (isNaN(resolvedAmount) || resolvedAmount < 0) {
             return res.status(400).send({
                 success: false,
                 message: "Amount must be a positive number"
@@ -49,7 +57,6 @@ export const createCredit = async (req, res) => {
             });
         }
 
-        const resolvedType = creditType || 'Given';
         const resolvedCategory = normalizeCreditCategory(creditCategory);
         const employees =
             resolvedType === 'Given'
@@ -59,7 +66,8 @@ export const createCredit = async (req, res) => {
         // Create credit entry
         const credit = new Credit({
             companyId,
-            amount: parseFloat(amount),
+            amount: parseFloat(resolvedAmount) || 0,
+            unlimitedCredit: isUnlimited,
             description: description || '',
             creditType: resolvedType,
             creditCategory: resolvedCategory,
@@ -280,9 +288,10 @@ export const getMyCompanyCreditBalance = async (req, res) => {
             companyId,
             creditCategory,
             canUseCredit,
+            unlimited: canUseCredit ? Boolean(summary.unlimited) : false,
             summary: canUseCredit
                 ? summary
-                : { ...summary, availableCredit: 0 },
+                : { ...summary, availableCredit: 0, unlimited: false },
             message: canUseCredit
                 ? undefined
                 : "You are not approved to use this company's credit",
@@ -306,6 +315,7 @@ export const updateCredit = async (req, res) => {
             creditType,
             creditCategory,
             allowedEmployees,
+            unlimitedCredit,
         } = req.body;
         const creditId = req.params.id;
 
@@ -318,7 +328,7 @@ export const updateCredit = async (req, res) => {
         }
 
         // Update fields
-        if (amount !== undefined) {
+        if (amount !== undefined && amount !== null && amount !== '') {
             if (isNaN(amount) || amount < 0) {
                 return res.status(400).send({
                     success: false,
@@ -326,6 +336,74 @@ export const updateCredit = async (req, res) => {
                 });
             }
             credit.amount = parseFloat(amount);
+        }
+
+        const nextType = creditType !== undefined ? creditType : credit.creditType;
+        const nextCategory = normalizeCreditCategory(
+            creditCategory !== undefined ? creditCategory : credit.creditCategory
+        );
+
+        if (unlimitedCredit !== undefined) {
+            if (nextType === 'Given') {
+                credit.unlimitedCredit = Boolean(unlimitedCredit);
+            } else {
+                credit.unlimitedCredit = false;
+                if (unlimitedCredit) {
+                    const existingUnlimited = await Credit.findOne({
+                        companyId: credit.companyId,
+                        creditType: 'Given',
+                        unlimitedCredit: true,
+                        isDeleted: { $ne: true },
+                        ...(nextCategory === DEFAULT_CREDIT_CATEGORY
+                            ? {
+                                  $or: [
+                                      { creditCategory: DEFAULT_CREDIT_CATEGORY },
+                                      { creditCategory: { $exists: false } },
+                                      { creditCategory: null },
+                                      { creditCategory: '' },
+                                  ],
+                              }
+                            : { creditCategory: nextCategory }),
+                    });
+                    if (!existingUnlimited) {
+                        await Credit.create({
+                            companyId: credit.companyId,
+                            amount: 0,
+                            unlimitedCredit: true,
+                            creditType: 'Given',
+                            creditCategory: nextCategory,
+                            description: 'Unlimited credit for employee orders',
+                            allowedEmployees:
+                                allowedEmployees !== undefined
+                                    ? normalizeAllowedEmployees(allowedEmployees)
+                                    : [],
+                            createdBy: req.user._id,
+                        });
+                    }
+                } else {
+                    await Credit.updateMany(
+                        {
+                            companyId: credit.companyId,
+                            creditType: 'Given',
+                            unlimitedCredit: true,
+                            isDeleted: { $ne: true },
+                            ...(nextCategory === DEFAULT_CREDIT_CATEGORY
+                                ? {
+                                      $or: [
+                                          { creditCategory: DEFAULT_CREDIT_CATEGORY },
+                                          { creditCategory: { $exists: false } },
+                                          { creditCategory: null },
+                                          { creditCategory: '' },
+                                      ],
+                                  }
+                                : { creditCategory: nextCategory }),
+                        },
+                        { $set: { unlimitedCredit: false } }
+                    );
+                }
+            }
+        } else if (creditType !== undefined && creditType !== 'Given') {
+            credit.unlimitedCredit = false;
         }
 
         if (description !== undefined) {

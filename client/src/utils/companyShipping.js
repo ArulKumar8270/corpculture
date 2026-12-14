@@ -16,7 +16,27 @@ const resolveStateCode = (stateValue) => {
     return byName?.code || trimmed;
 };
 
-export const getCompanyShippingDefaults = (company, userPhone = '') => {
+const last10Digits = (value) => {
+    const digits = String(value || '').replace(/\D/g, '');
+    return digits.length >= 10 ? digits.slice(-10) : digits;
+};
+
+/** Mobile number of the logged-in employee, not the company's first contact. */
+export const getLoggedInEmployeePhone = (company, user) => {
+    const userPhone = typeof user === 'object' && user ? user.phone : user;
+    const userEmail = typeof user === 'object' && user ? user.email : '';
+    const fromProfile = last10Digits(userPhone);
+    if (fromProfile) return fromProfile;
+
+    const contacts = Array.isArray(company?.contactPersons) ? company.contactPersons : [];
+    const email = String(userEmail || '').trim().toLowerCase();
+    const match = email
+        ? contacts.find((person) => String(person?.email || '').trim().toLowerCase() === email)
+        : null;
+    return last10Digits(match?.mobile);
+};
+
+export const getCompanyShippingDefaults = (company, user = '') => {
     if (!company) return null;
 
     const deliveries = Array.isArray(company.serviceDeliveryAddresses)
@@ -32,14 +52,13 @@ export const getCompanyShippingDefaults = (company, userPhone = '') => {
         primaryDelivery?.pincode?.trim() ||
         company.pincode?.trim() ||
         '';
-    const contactPhone = company.contactPersons?.[0]?.mobile?.trim();
 
     return {
         address,
         city: company.city?.trim() || '',
         state: resolveStateCode(company.state),
         pincode,
-        phoneNo: contactPhone || userPhone?.trim() || '',
+        phoneNo: getLoggedInEmployeePhone(company, user),
         landmark: '',
         country: 'IN',
     };
@@ -62,8 +81,8 @@ export const listServiceDeliveryAddresses = (company) => {
     return deliveries.map(formatServiceDeliveryAddress).filter(Boolean);
 };
 
-export const storeCompanyShippingInfo = (company, userPhone = '') => {
-    const defaults = getCompanyShippingDefaults(company, userPhone);
+export const storeCompanyShippingInfo = (company, user = '') => {
+    const defaults = getCompanyShippingDefaults(company, user);
     if (!defaults?.address) return false;
     localStorage.setItem('shippingInfo', JSON.stringify(defaults));
     return true;

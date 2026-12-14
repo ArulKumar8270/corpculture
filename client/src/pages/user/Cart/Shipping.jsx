@@ -9,7 +9,7 @@ import { toast } from "react-toastify";
 import { useCart } from "../../../context/cart";
 import { useAuth } from "../../../context/auth";
 import { useFrontHomeSettings } from "../../../context/frontHomeSettings";
-import { getCompanyShippingDefaults } from "../../../utils/companyShipping";
+import { getCompanyShippingDefaults, getLoggedInEmployeePhone } from "../../../utils/companyShipping";
 import { computeOrderAmountFromItems } from "../../../utils/functions";
 import axios from "axios";
 
@@ -43,10 +43,19 @@ const Shipping = () => {
     const [state, setState] = useState(shippingInfo?.state);
     const [landmark, setLandmark] = useState(shippingInfo?.landmark);
     const [pincode, setPincode] = useState(shippingInfo?.pincode);
-    const [phoneNo, setPhoneNo] = useState(shippingInfo?.phoneNo);
+    const [phoneNo, setPhoneNo] = useState(
+        getLoggedInEmployeePhone(null, auth?.user) || shippingInfo?.phoneNo
+    );
     const [orderReferenceNo, setOrderReferenceNo] = useState(storedOrderRef);
     const [availableCredit, setAvailableCredit] = useState(0);
+    const [unlimitedCredit, setUnlimitedCredit] = useState(false);
     const [paying, setPaying] = useState(false);
+    const [otpSent, setOtpSent] = useState(false);
+    const [otp, setOtp] = useState("");
+    const [otpPreview, setOtpPreview] = useState("");
+    const [otpPhoneMasked, setOtpPhoneMasked] = useState("");
+    const [sendingOtp, setSendingOtp] = useState(false);
+    const [placingCreditOrder, setPlacingCreditOrder] = useState(false);
     const lastAppliedCompanyRef = useRef(null);
 
     const activeCompanyId =
@@ -55,11 +64,11 @@ const Shipping = () => {
     const canUseCompanyCredit =
         sales?.creditOptionEnabled &&
         !!activeCompanyId &&
-        availableCredit > 0;
-    const creditCoversOrder = availableCredit >= orderTotal;
+        (unlimitedCredit || availableCredit > 0);
+    const creditCoversOrder = unlimitedCredit || availableCredit >= orderTotal;
 
     const applyCompanyToShipping = (company) => {
-        const defaults = getCompanyShippingDefaults(company, auth?.user?.phone);
+        const defaults = getCompanyShippingDefaults(company, auth?.user);
         if (!defaults) return;
         setAddress(defaults.address);
         setCity(defaults.city);
@@ -83,12 +92,18 @@ const Shipping = () => {
 
         lastAppliedCompanyRef.current = selectedCompany;
         applyCompanyToShipping(company);
-    }, [companyDetails, selectedCompany, auth?.user?.phone]);
+    }, [companyDetails, selectedCompany, auth?.user?.phone, auth?.user?.email]);
+
+    useEffect(() => {
+        const employeePhone = getLoggedInEmployeePhone(null, auth?.user);
+        if (employeePhone) setPhoneNo(employeePhone);
+    }, [auth?.user?.phone]);
 
     useEffect(() => {
         const fetchCreditBalance = async () => {
             if (!auth?.token || !activeCompanyId) {
                 setAvailableCredit(0);
+                setUnlimitedCredit(false);
                 if (payOnCredit) setPayOnCredit(false);
                 return;
             }
@@ -101,13 +116,16 @@ const Shipping = () => {
                     }
                 );
                 const balance = Number(data?.summary?.availableCredit) || 0;
+                const unlimited = Boolean(data?.unlimited || data?.summary?.unlimited);
                 setAvailableCredit(balance);
-                if (balance <= 0 && payOnCredit) {
+                setUnlimitedCredit(unlimited);
+                if (!unlimited && balance <= 0 && payOnCredit) {
                     setPayOnCredit(false);
                 }
             } catch (error) {
                 console.error("Error fetching credit balance:", error);
                 setAvailableCredit(0);
+                setUnlimitedCredit(false);
                 if (payOnCredit) setPayOnCredit(false);
             }
         };
@@ -135,7 +153,7 @@ const Shipping = () => {
         };
         localStorage.setItem("shippingInfo", JSON.stringify(data));
         localStorage.setItem("orderReferenceNo", ref);
-        localStorage.setItem("paymentMethod", payOnCredit ? "credit" : "cash");
+        localStorage.setItem("paymentMethod", payOnCredit ? "credit" : "online");
         return true;
     };
 
@@ -187,38 +205,87 @@ const Shipping = () => {
         e?.preventDefault?.();
         const ok = validateAndStoreCheckoutInfo();
         if (!ok) return;
+        if (payOnCredit) {
+            await handleSendCreditOtp();
+            return;
+        }
         await handlePayment();
     };
 
-    const handleSkipPayment = async () => {
+    const handleSendCreditOtp = async () => {
+        if (!activeCompanyId) {
+            toast.error("Select a company to use credit");
+            return;
+        }
+        if (!creditCoversOrder) {
+            toast.error(
+                `Insufficient credit. Available: ₹${availableCredit.toLocaleString()}, order total: ₹${orderTotal.toLocaleString()}`
+            );
+            return;
+        }
+        if (!auth?.user?.phone) {
+            toast.error("Logged-in employee mobile number is missing");
+            return;
+        }
+        try {
+            setSendingOtp(true);
+            const { data } = await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/otp/send`,
+                {},
+                { headers: { Authorization: auth?.token } }
+            );
+            if (!data?.success) {
+                toast.error(data?.message || "Failed to send OTP");
+                return;
+            }
+            setOtpSent(true);
+            setOtp("");
+            setOtpPhoneMasked(data.phoneMasked || "");
+            setOtpPreview(data.otpPreview || "");
+            toast.success(data.message || "OTP sent to your mobile number");
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to send OTP");
+        } finally {
+            setSendingOtp(false);
+        }
+    };
+
+    const handlePlaceCreditOrder = async () => {
         const ok = validateAndStoreCheckoutInfo();
         if (!ok) return;
-
-        if (payOnCredit) {
-            if (!activeCompanyId) {
-                toast.error("Select a company to use credit");
-                return;
-            }
-            if (!creditCoversOrder) {
-                toast.error(
-                    `Insufficient credit. Available: ₹${availableCredit.toLocaleString()}, order total: ₹${orderTotal.toLocaleString()}`
-                );
-                return;
-            }
+        if (!payOnCredit) {
+            toast.error("Select Pay on Company Credit to place this order");
+            return;
+        }
+        if (!otp || String(otp).trim().length !== 6) {
+            toast.error("Enter the 6-digit OTP sent to your mobile number");
+            return;
         }
 
         try {
+            setPlacingCreditOrder(true);
+            const verifyRes = await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/otp/verify`,
+                { otp: String(otp).trim() },
+                { headers: { Authorization: auth?.token } }
+            );
+            const creditOtpToken = verifyRes.data?.creditOtpToken;
+            if (!verifyRes.data?.success || !creditOtpToken) {
+                toast.error(verifyRes.data?.message || "OTP verification failed");
+                return;
+            }
+
             const ref = (localStorage.getItem("orderReferenceNo") || "").trim();
             const ship = JSON.parse(localStorage.getItem("shippingInfo") || "null");
-            const paymentMethod = localStorage.getItem("paymentMethod") || "cash";
             const { data } = await axios.post(
                 `${import.meta.env.VITE_SERVER_URL}/api/v1/user/create-order`,
                 {
                     orderItems: cartItems,
                     shippingInfo: ship,
                     orderReferenceNo: ref,
-                    paymentMethod,
+                    paymentMethod: "credit",
                     companyId: activeCompanyId || undefined,
+                    creditOtpToken,
                 },
                 {
                     headers: { Authorization: auth?.token },
@@ -233,7 +300,9 @@ const Shipping = () => {
             }
         } catch (error) {
             console.error(error);
-            toast.error(error.response?.data?.message || "Failed to place order");
+            toast.error(error.response?.data?.message || "Failed to place credit order");
+        } finally {
+            setPlacingCreditOrder(false);
         }
     };
 
@@ -393,7 +462,12 @@ const Shipping = () => {
                                             <input
                                                 type="checkbox"
                                                 checked={payOnCredit}
-                                                onChange={(e) => setPayOnCredit(e.target.checked)}
+                                                onChange={(e) => {
+                                                    setPayOnCredit(e.target.checked);
+                                                    setOtpSent(false);
+                                                    setOtp("");
+                                                    setOtpPreview("");
+                                                }}
                                                 disabled={!creditCoversOrder}
                                                 className="w-4 h-4"
                                             />
@@ -404,13 +478,56 @@ const Shipping = () => {
                                         <p className="text-sm text-gray-600 mt-2">
                                             Available credit:{" "}
                                             <span className="font-semibold text-[#019ee3]">
-                                                ₹{availableCredit.toLocaleString()}
+                                                {unlimitedCredit
+                                                    ? "Unlimited"
+                                                    : `₹${availableCredit.toLocaleString()}`}
                                             </span>
                                         </p>
                                         {!creditCoversOrder && (
                                             <p className="text-sm text-red-600 mt-1">
                                                 Order total (₹{orderTotal.toLocaleString()}) exceeds available credit.
                                             </p>
+                                        )}
+                                        {payOnCredit && (
+                                            <p className="text-sm text-gray-600 mt-2">
+                                                OTP will be sent to the logged-in employee mobile number
+                                                {auth?.user?.phone
+                                                    ? ` ending ${String(auth.user.phone).slice(-4)}`
+                                                    : ""}
+                                                .
+                                            </p>
+                                        )}
+                                        {payOnCredit && otpSent && (
+                                            <div className="mt-3 flex flex-col gap-2">
+                                                <TextField
+                                                    value={otp}
+                                                    onChange={(e) =>
+                                                        setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                                                    }
+                                                    label="Enter OTP"
+                                                    variant="outlined"
+                                                    size="small"
+                                                    inputProps={{ inputMode: "numeric", maxLength: 6 }}
+                                                />
+                                                {otpPhoneMasked ? (
+                                                    <p className="text-xs text-gray-500">
+                                                        OTP sent to {otpPhoneMasked}
+                                                    </p>
+                                                ) : null}
+                                                {otpPreview ? (
+                                                    <p className="text-xs text-amber-700">
+                                                        SMS API is not configured yet. OTP: {otpPreview}
+                                                    </p>
+                                                ) : null}
+                                                <button
+                                                    type="button"
+                                                    onClick={handleSendCreditOtp}
+                                                    disabled={sendingOtp}
+                                                    className="text-sm text-[#019ee3] font-medium text-left"
+                                                >
+                                                    {sendingOtp ? "Sending OTP..." : "Resend OTP"}
+                                                </button>
+                                            </div>
                                         )}
                                     </div>
                                 )}
@@ -421,21 +538,39 @@ const Shipping = () => {
                                     </p>
                                 )}
 
-                                <button
-                                    type="submit"
-                                    disabled={paying}
-                                    className="bg-gradient-to-r from-[#fb641b] to-[#ff9f00] hover:from-[#ff7f54] hover:to-[#ffe066] w-full sm:w-[40%] mt-6 py-4 px-2 text-lg font-bold text-white shadow-lg rounded-xl uppercase outline-none transition disabled:opacity-60"
-                                >
-                                    {paying ? "Starting Payment..." : "Make Payment"}
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={handleSkipPayment}
-                                    className="bg-gray-900 hover:bg-gray-800 w-full sm:w-[40%] py-4 px-2 text-lg font-bold text-white shadow-lg rounded-xl uppercase outline-none transition"
-                                >
-                                    {payOnCredit ? "Place Order (Use Credit)" : "Place Order (Skip Payment)"}
-                                </button>
+                                {payOnCredit ? (
+                                    otpSent ? (
+                                        <button
+                                            type="button"
+                                            onClick={handlePlaceCreditOrder}
+                                            disabled={placingCreditOrder}
+                                            className="bg-gray-900 hover:bg-gray-800 w-full sm:w-[40%] mt-6 py-4 px-2 text-lg font-bold text-white shadow-lg rounded-xl uppercase outline-none transition disabled:opacity-60"
+                                        >
+                                            {placingCreditOrder ? "Placing Order..." : "Verify OTP & Place Order"}
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                const ok = validateAndStoreCheckoutInfo();
+                                                if (!ok) return;
+                                                await handleSendCreditOtp();
+                                            }}
+                                            disabled={sendingOtp}
+                                            className="bg-gray-900 hover:bg-gray-800 w-full sm:w-[40%] mt-6 py-4 px-2 text-lg font-bold text-white shadow-lg rounded-xl uppercase outline-none transition disabled:opacity-60"
+                                        >
+                                            {sendingOtp ? "Sending OTP..." : "Send OTP & Use Credit"}
+                                        </button>
+                                    )
+                                ) : (
+                                    <button
+                                        type="submit"
+                                        disabled={paying}
+                                        className="bg-gradient-to-r from-[#fb641b] to-[#ff9f00] hover:from-[#ff7f54] hover:to-[#ffe066] w-full sm:w-[40%] mt-6 py-4 px-2 text-lg font-bold text-white shadow-lg rounded-xl uppercase outline-none transition disabled:opacity-60"
+                                    >
+                                        {paying ? "Starting Payment..." : "Make Payment"}
+                                    </button>
+                                )}
                             </form>
                         </div>
                         {/* </Stepper> */}

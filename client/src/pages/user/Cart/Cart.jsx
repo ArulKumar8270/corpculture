@@ -88,7 +88,7 @@ const Cart = () => {
                 (c) => String(c._id) === String(selectedCompany)
             );
             if (company) {
-                storeCompanyShippingInfo(company, auth.user.phone);
+                storeCompanyShippingInfo(company, auth.user);
             }
         }
         navigate("/shipping");

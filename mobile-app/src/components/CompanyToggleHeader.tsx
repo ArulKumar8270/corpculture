@@ -155,7 +155,7 @@ const CompanyToggleHeader: React.FC<CompanyToggleHeaderProps> = ({
       await AsyncStorage.setItem('selectedCompany', companyId);
       const company = companyDetails.find((c: any) => String(c._id) === String(companyId));
       if (company) {
-        await storeCompanyShippingInfo(company, user?.phone);
+        await storeCompanyShippingInfo(company, user);
       }
     } catch (error) {
       console.error('Error saving selected company:', error);

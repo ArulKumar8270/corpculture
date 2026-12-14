@@ -45,6 +45,7 @@ const AdminMenu = ({ toggleMenu }) => {
         otherSettings: true, // New section, default to collapsed
     });
 
+    const [smsCredits, setSmsCredits] = useState(null);
     const [recordCounts, setRecordCounts] = useState({
         serviceEnquiries: 0,
         serviceProduct: 0,
@@ -65,6 +66,24 @@ const AdminMenu = ({ toggleMenu }) => {
         rentalDeliveryChallan: 0,
         rentalReturnableChallan: 0,
     });
+
+    useEffect(() => {
+        const fetchSmsCredits = async () => {
+            if (!auth?.token) return;
+            try {
+                const { data } = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/sms-credits`,
+                    { headers: { Authorization: auth.token } }
+                );
+                if (data?.success && data.credits != null) {
+                    setSmsCredits(data.credits);
+                }
+            } catch (err) {
+                console.error('Error fetching SMS credits:', err);
+            }
+        };
+        fetchSmsCredits();
+    }, [auth?.token]);
 
     useEffect(() => {
         const fetchRecordCounts = async () => {
@@ -1258,6 +1277,11 @@ const AdminMenu = ({ toggleMenu }) => {
                                         >
                                             <div className="h-10 px-8 flex items-center">
                                                 Credit
+                                                {smsCredits != null && (
+                                                    <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">
+                                                        SMS {Number(smsCredits).toLocaleString('en-IN')}
+                                                    </span>
+                                                )}
                                             </div>
                                         </NavLink>)}
                                         {hasPermission('otherSettingsGift') && (<NavLink

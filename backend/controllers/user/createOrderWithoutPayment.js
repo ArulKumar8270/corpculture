@@ -13,11 +13,12 @@ import {
   userCanUseCompanyCredit,
   recordCreditUsed,
 } from "../../utils/companyCreditUtil.js";
+import { consumeCreditCheckoutOtp } from "../credit/creditOtpController.js";
 
 // Create order without online payment (COD/manual)
 const createOrderWithoutPayment = async (req, res) => {
   try {
-    const { orderItems, shippingInfo, orderReferenceNo, paymentMethod, companyId } = req.body;
+    const { orderItems, shippingInfo, orderReferenceNo, paymentMethod, companyId, creditOtpToken } = req.body;
 
     if (!Array.isArray(orderItems) || orderItems.length === 0) {
       return res.status(400).send({
@@ -58,6 +59,11 @@ const createOrderWithoutPayment = async (req, res) => {
       }
     }
 
+    const employeePhone = String(req.user?.phone || "").replace(/\D/g, "").slice(-10);
+    if (employeePhone.length === 10) {
+      shippingInfo.phoneNo = employeePhone;
+    }
+
     const priced = await validateAndPriceOrderItems(orderItems, companyId);
     if (priced.error) {
       return res.status(400).send({
@@ -73,6 +79,13 @@ const createOrderWithoutPayment = async (req, res) => {
       companyId && mongoose.Types.ObjectId.isValid(companyId)
         ? new mongoose.Types.ObjectId(companyId)
         : null;
+
+    if (!isCreditPayment) {
+      return res.status(400).send({
+        success: false,
+        message: "Skip payment is not available. Pay online or use company credit.",
+      });
+    }
 
     if (isCreditPayment) {
       if (!resolvedCompanyId) {
@@ -100,15 +113,23 @@ const createOrderWithoutPayment = async (req, res) => {
         });
       }
 
-      const { availableCredit } = await computeCompanyCreditSummary(resolvedCompanyId, {
+      const { availableCredit, unlimited } = await computeCompanyCreditSummary(resolvedCompanyId, {
         category: DEFAULT_CREDIT_CATEGORY,
       });
-      if (amount > availableCredit) {
+      if (!unlimited && amount > availableCredit) {
         return res.status(400).send({
           success: false,
           message: `Insufficient Sales credit. Available: ₹${availableCredit}, order total: ₹${amount}`,
           availableCredit,
           orderAmount: amount,
+        });
+      }
+
+      const otpOk = await consumeCreditCheckoutOtp(req.user._id, creditOtpToken);
+      if (!otpOk) {
+        return res.status(403).send({
+          success: false,
+          message: "Verify the OTP sent to your mobile number before using credit.",
         });
       }
     }

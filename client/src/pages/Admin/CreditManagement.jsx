@@ -11,6 +11,8 @@ import toast from 'react-hot-toast';
 import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Switch from '@mui/material/Switch';
 import TrashStatusToggle from '../../components/TrashStatusToggle';
 import TrashActions from '../../components/TrashActions';
 import { buildTrashListUrl, restoreFromTrash, isTrashView } from '../../utils/trashApi';
@@ -90,10 +92,13 @@ const CreditManagement = () => {
         description: '',
         creditType: 'Given',
         creditCategory: 'Sales',
+        unlimitedCredit: false,
     });
     const [allowedEmployees, setAllowedEmployees] = useState([]);
     const [formLoading, setFormLoading] = useState(false);
     const [viewMode, setViewMode] = useState('active');
+    const [smsCredits, setSmsCredits] = useState(null);
+    const [smsCreditsLoading, setSmsCreditsLoading] = useState(false);
 
     // Fetch companies for dropdown
     useEffect(() => {
@@ -117,6 +122,27 @@ const CreditManagement = () => {
         if (auth?.token) {
             fetchCompanies();
         }
+    }, [auth?.token]);
+
+    useEffect(() => {
+        const fetchSmsCredits = async () => {
+            if (!auth?.token) return;
+            try {
+                setSmsCreditsLoading(true);
+                const { data } = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/sms-credits`,
+                    { headers: { Authorization: auth.token } }
+                );
+                if (data?.success) {
+                    setSmsCredits(data);
+                }
+            } catch (err) {
+                console.error('Error fetching SMS credits:', err);
+            } finally {
+                setSmsCreditsLoading(false);
+            }
+        };
+        fetchSmsCredits();
     }, [auth?.token]);
 
     // Refresh employee list once companies are available in the open modal
@@ -220,17 +246,39 @@ const CreditManagement = () => {
         setAllowedEmployees(buildEmployeeList(company, savedEmployees));
     };
 
-    const handleOpenModal = (credit = null) => {
+    const loadCompanyUnlimited = async (companyId, category = 'Sales') => {
+        if (!companyId) return false;
+        try {
+            const { data } = await axios.get(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/company/${companyId}?page=1&limit=1000`,
+                { headers: { Authorization: auth.token } }
+            );
+            return (data?.credits || []).some((row) => {
+                if (row?.creditType !== 'Given' || !row?.unlimitedCredit) return false;
+                return (row.creditCategory || 'Sales') === (category || 'Sales');
+            });
+        } catch (err) {
+            console.error('Error loading company unlimited credit:', err);
+            return false;
+        }
+    };
+
+    const handleOpenModal = async (credit = null) => {
         if (credit) {
             const companyId = credit.companyId._id || credit.companyId;
             const creditType = credit.creditType || 'Given';
+            const creditCategory = credit.creditCategory || 'Sales';
+            const companyUnlimited = await loadCompanyUnlimited(companyId, creditCategory);
             setEditingCredit(credit);
             setFormData({
                 companyId,
                 amount: credit.amount.toString(),
                 description: credit.description || '',
                 creditType,
-                creditCategory: credit.creditCategory || 'Sales',
+                creditCategory,
+                unlimitedCredit:
+                    companyUnlimited ||
+                    (Boolean(credit.unlimitedCredit) && creditType === 'Given'),
             });
             syncEmployeesForCompany(companyId, credit.allowedEmployees || [], creditType);
         } else {
@@ -241,6 +289,7 @@ const CreditManagement = () => {
                 description: '',
                 creditType: 'Given',
                 creditCategory: 'Sales',
+                unlimitedCredit: false,
             });
             setAllowedEmployees([]);
         }
@@ -256,6 +305,7 @@ const CreditManagement = () => {
             description: '',
             creditType: 'Given',
             creditCategory: 'Sales',
+            unlimitedCredit: false,
         });
         setAllowedEmployees([]);
     };
@@ -299,12 +349,14 @@ const CreditManagement = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
         
-        if (!formData.companyId || !formData.amount) {
+        const isUnlimited = Boolean(formData.unlimitedCredit);
+        const unlimitedSkipsAmount = isUnlimited && formData.creditType === 'Given' && !editingCredit;
+        if (!formData.companyId || (!unlimitedSkipsAmount && !formData.amount && formData.amount !== 0 && formData.amount !== '0')) {
             toast.error('Please select a company and enter an amount');
             return;
         }
 
-        if (isNaN(formData.amount) || parseFloat(formData.amount) < 0) {
+        if (!unlimitedSkipsAmount && (isNaN(formData.amount) || parseFloat(formData.amount) < 0)) {
             toast.error('Amount must be a positive number');
             return;
         }
@@ -313,7 +365,8 @@ const CreditManagement = () => {
         try {
             const payload = {
                 companyId: formData.companyId,
-                amount: parseFloat(formData.amount),
+                amount: unlimitedSkipsAmount && !formData.amount ? 0 : parseFloat(formData.amount || 0),
+                unlimitedCredit: isUnlimited,
                 description: formData.description,
                 creditType: formData.creditType,
                 creditCategory: formData.creditCategory || 'Sales',
@@ -465,8 +518,20 @@ const CreditManagement = () => {
 
     return (
         <div className="p-6 bg-gradient-to-br from-[#e6fbff] to-[#f7fafd] min-h-screen w-[98%]">
-            <div className="flex justify-between items-center mb-6">
-                <h1 className="text-2xl font-bold text-[#019ee3]">Credit Management</h1>
+            <div className="flex justify-between items-center mb-6 gap-3 flex-wrap">
+                <div>
+                    <h1 className="text-2xl font-bold text-[#019ee3]">Credit Management</h1>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        Remaining SMS credits:{' '}
+                        {smsCreditsLoading
+                            ? 'Loading...'
+                            : smsCredits?.credits != null
+                              ? `${Number(smsCredits.credits).toLocaleString('en-IN')}${
+                                    smsCredits.routeName ? ` (${smsCredits.routeName})` : ''
+                                }`
+                              : 'Unavailable'}
+                    </Typography>
+                </div>
                 <Button
                     variant="contained"
                     color="primary"
@@ -628,7 +693,11 @@ const CreditManagement = () => {
                                                 {credit.companyId?.companyName || 'N/A'}
                                             </TableCell>
                                             <TableCell>
-                                                ₹ {credit.amount.toLocaleString('en-IN')}
+                                                {credit.unlimitedCredit && credit.creditType === 'Given' ? (
+                                                    <Chip label="Unlimited" size="small" color="success" />
+                                                ) : (
+                                                    `₹ ${Number(credit.amount || 0).toLocaleString('en-IN')}`
+                                                )}
                                             </TableCell>
                                             <TableCell>
                                                 <Chip
@@ -766,16 +835,6 @@ const CreditManagement = () => {
                                     )}
                                 </Select>
                             </FormControl>
-                            <TextField
-                                name="amount"
-                                label="Amount (₹)"
-                                type="number"
-                                value={formData.amount}
-                                onChange={handleFormChange}
-                                fullWidth
-                                required
-                                inputProps={{ min: 0, step: 0.01 }}
-                            />
                             <FormControl fullWidth>
                                 <InputLabel>Credit Type</InputLabel>
                                 <Select
@@ -789,6 +848,37 @@ const CreditManagement = () => {
                                     <MenuItem value="Adjusted">Adjusted</MenuItem>
                                 </Select>
                             </FormControl>
+                            <FormControlLabel
+                                control={
+                                    <Switch
+                                        checked={Boolean(formData.unlimitedCredit)}
+                                        onChange={(e) =>
+                                            setFormData((prev) => ({
+                                                ...prev,
+                                                unlimitedCredit: e.target.checked,
+                                            }))
+                                        }
+                                        color="success"
+                                    />
+                                }
+                                label="Unlimited credit — employees can place unlimited orders"
+                            />
+                            <TextField
+                                name="amount"
+                                label="Amount (₹)"
+                                type="number"
+                                value={formData.amount}
+                                onChange={handleFormChange}
+                                fullWidth
+                                required={!(formData.unlimitedCredit && formData.creditType === 'Given' && !editingCredit)}
+                                disabled={Boolean(formData.unlimitedCredit) && formData.creditType === 'Given' && !editingCredit}
+                                helperText={
+                                    formData.unlimitedCredit
+                                        ? 'Unlimited credit is on for this company. Employees can place orders without a balance limit.'
+                                        : undefined
+                                }
+                                inputProps={{ min: 0, step: 0.01 }}
+                            />
                             <FormControl fullWidth required>
                                 <InputLabel>Credit For</InputLabel>
                                 <Select
@@ -815,7 +905,7 @@ const CreditManagement = () => {
                                 rows={3}
                             />
 
-                            {formData.creditType === 'Given' && formData.companyId && (
+                            {(formData.creditType === 'Given' || formData.unlimitedCredit) && formData.companyId && (
                                 <Box className="rounded-xl border border-[#cfeef8] bg-[#f7fafd] p-3">
                                     <Box className="flex flex-wrap items-center justify-between gap-2 mb-3">
                                         <Box>

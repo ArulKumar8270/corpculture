@@ -24,6 +24,12 @@ const creditSchema = new mongoose.Schema({
         required: true,
         min: 0
     },
+    /** When true on a Given credit, approved employees can place orders without a balance cap. */
+    unlimitedCredit: {
+        type: Boolean,
+        default: false,
+        index: true,
+    },
     description: {
         type: String,
         trim: true

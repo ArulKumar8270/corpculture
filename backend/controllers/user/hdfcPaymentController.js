@@ -155,6 +155,10 @@ export const initiateHdfcPayment = async (req, res) => {
         const frontendOrigin = resolveFrontendOrigin(frontendURL);
         const preferredReturnUrl = resolveReturnUrl(frontendOrigin);
         const configuredReturnUrl = stripQuery(getHdfcConfig().returnUrl) || `${LIVE_FRONTEND_ORIGIN}/shipping/payment-return`;
+        const employeePhone = String(req.user?.phone || "").replace(/\D/g, "").slice(-10);
+        if (employeePhone.length === 10) {
+            shippingInfo.phoneNo = employeePhone;
+        }
         const phone = shippingInfo.phoneNo || req.user?.phone;
         const email = req.user?.email || "customer@corpculture.in";
 

@@ -287,7 +287,7 @@ const CartScreen = () => {
         (c) => String(c._id) === String(selectedCompany)
       );
       if (company) {
-        await storeCompanyShippingInfo(company, user?.phone);
+        await storeCompanyShippingInfo(company, user);
       }
     }
 

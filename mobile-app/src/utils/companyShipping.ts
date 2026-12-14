@@ -55,7 +55,27 @@ const resolveStateCode = (stateValue: unknown) => {
   return byName?.code || trimmed;
 };
 
-export const getCompanyShippingDefaults = (company: any, userPhone = '') => {
+const last10Digits = (value: unknown) => {
+  const digits = String(value || '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+};
+
+/** Mobile number of the logged-in employee, not the company's first contact. */
+export const getLoggedInEmployeePhone = (company: any, user: any = '') => {
+  const userPhone = typeof user === 'object' && user ? user.phone : user;
+  const userEmail = typeof user === 'object' && user ? user.email : '';
+  const fromProfile = last10Digits(userPhone);
+  if (fromProfile) return fromProfile;
+
+  const contacts = Array.isArray(company?.contactPersons) ? company.contactPersons : [];
+  const email = String(userEmail || '').trim().toLowerCase();
+  const match = email
+    ? contacts.find((person: any) => String(person?.email || '').trim().toLowerCase() === email)
+    : null;
+  return last10Digits(match?.mobile);
+};
+
+export const getCompanyShippingDefaults = (company: any, user: any = '') => {
   if (!company) return null;
 
   const deliveries = Array.isArray(company.serviceDeliveryAddresses)
@@ -71,21 +91,20 @@ export const getCompanyShippingDefaults = (company: any, userPhone = '') => {
     primaryDelivery?.pincode?.trim() ||
     company.pincode?.trim() ||
     '';
-  const contactPhone = company.contactPersons?.[0]?.mobile?.trim();
 
   return {
     address,
     city: company.city?.trim() || '',
     state: resolveStateCode(company.state),
     pincode,
-    phoneNo: contactPhone || String(userPhone || '').trim(),
+    phoneNo: getLoggedInEmployeePhone(company, user),
     landmark: '',
     country: 'IN',
   };
 };
 
-export const storeCompanyShippingInfo = async (company: any, userPhone = '') => {
-  const defaults = getCompanyShippingDefaults(company, userPhone);
+export const storeCompanyShippingInfo = async (company: any, user: any = '') => {
+  const defaults = getCompanyShippingDefaults(company, user);
   if (!defaults?.address) return false;
   await AsyncStorage.setItem('shippingInfo', JSON.stringify(defaults));
   return true;

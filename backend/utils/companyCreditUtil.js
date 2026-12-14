@@ -16,7 +16,13 @@ export const normalizeCreditCategory = (value) => {
  * Legacy rows without creditCategory count as Sales.
  */
 export const computeCompanyCreditSummary = async (companyId, options = {}) => {
-    const empty = { totalGiven: 0, totalUsed: 0, totalAdjusted: 0, availableCredit: 0 };
+    const empty = {
+        totalGiven: 0,
+        totalUsed: 0,
+        totalAdjusted: 0,
+        availableCredit: 0,
+        unlimited: false,
+    };
     if (!companyId || !mongoose.Types.ObjectId.isValid(companyId)) {
         return empty;
     }
@@ -65,11 +71,19 @@ export const computeCompanyCreditSummary = async (companyId, options = {}) => {
 
     const availableCredit = Math.max(0, totalGiven - totalUsed + totalAdjusted);
 
+    const unlimitedMatch = {
+        ...match,
+        creditType: "Given",
+        unlimitedCredit: true,
+    };
+    const unlimited = Boolean(await Credit.exists(unlimitedMatch));
+
     return {
         totalGiven,
         totalUsed,
         totalAdjusted,
         availableCredit,
+        unlimited,
         creditCategory: category || "All",
     };
 };

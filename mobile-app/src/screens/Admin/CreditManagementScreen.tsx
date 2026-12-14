@@ -10,6 +10,7 @@ import {
   Modal,
   FlatList,
   Alert,
+  Switch,
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 // @ts-ignore
@@ -34,6 +35,7 @@ interface Credit {
     companyName: string;
   };
   amount: number;
+  unlimitedCredit?: boolean;
   creditType: 'Given' | 'Used' | 'Adjusted';
   creditCategory?: 'Sales' | 'Service' | 'Rental';
   description?: string;
@@ -80,19 +82,35 @@ const CreditManagementScreen = () => {
     description: '',
     creditType: 'Given' as 'Given' | 'Used' | 'Adjusted',
     creditCategory: 'Sales' as 'Sales' | 'Service' | 'Rental',
+    unlimitedCredit: false,
   });
   const [formLoading, setFormLoading] = useState(false);
   const [companyModalVisible, setCompanyModalVisible] = useState(false);
   const [creditTypeModalVisible, setCreditTypeModalVisible] = useState(false);
   const [creditCategoryModalVisible, setCreditCategoryModalVisible] = useState(false);
   const [viewMode, setViewMode] = useState<TrashViewMode>('active');
+  const [smsCredits, setSmsCredits] = useState<number | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       fetchCompanies();
       fetchCredits();
+      fetchSmsCredits();
     }, [token, page, rowsPerPage, appliedFilters, viewMode])
   );
+
+  const fetchSmsCredits = async () => {
+    try {
+      const { data } = await axios.get(`${getApiBaseUrl()}/credit/sms-credits`, {
+        headers: { Authorization: token || '' },
+      });
+      if (data?.success && data.credits != null) {
+        setSmsCredits(Number(data.credits));
+      }
+    } catch (err) {
+      console.error('Error fetching SMS credits:', err);
+    }
+  };
 
   const fetchCompanies = async () => {
     try {
@@ -196,6 +214,7 @@ const CreditManagementScreen = () => {
         description: credit.description || '',
         creditType: credit.creditType,
         creditCategory: credit.creditCategory || 'Sales',
+        unlimitedCredit: Boolean(credit.unlimitedCredit) && credit.creditType === 'Given',
       });
     } else {
       setEditingCredit(null);
@@ -205,6 +224,7 @@ const CreditManagementScreen = () => {
         description: '',
         creditType: 'Given',
         creditCategory: 'Sales',
+        unlimitedCredit: false,
       });
     }
     setModalOpen(true);
@@ -219,11 +239,14 @@ const CreditManagementScreen = () => {
       description: '',
       creditType: 'Given',
       creditCategory: 'Sales',
+      unlimitedCredit: false,
     });
   };
 
   const handleSubmit = async () => {
-    if (!formData.companyId || !formData.amount) {
+    const isUnlimited = Boolean(formData.unlimitedCredit);
+    const unlimitedSkipsAmount = isUnlimited && formData.creditType === 'Given' && !editingCredit;
+    if (!formData.companyId || (!unlimitedSkipsAmount && !formData.amount)) {
       Toast.show({
         type: 'error',
         text1: 'Validation Error',
@@ -232,7 +255,7 @@ const CreditManagementScreen = () => {
       return;
     }
 
-    if (isNaN(Number(formData.amount)) || Number(formData.amount) < 0) {
+    if (!unlimitedSkipsAmount && (isNaN(Number(formData.amount)) || Number(formData.amount) < 0)) {
       Toast.show({
         type: 'error',
         text1: 'Validation Error',
@@ -247,7 +270,8 @@ const CreditManagementScreen = () => {
         await axios.put(
           `${getApiBaseUrl()}/credit/update/${editingCredit._id}`,
           {
-            amount: parseFloat(formData.amount),
+            amount: unlimitedSkipsAmount && !formData.amount ? 0 : parseFloat(formData.amount || '0'),
+            unlimitedCredit: isUnlimited,
             description: formData.description,
             creditType: formData.creditType,
             creditCategory: formData.creditCategory || 'Sales',
@@ -262,7 +286,11 @@ const CreditManagementScreen = () => {
       } else {
         await axios.post(
           `${getApiBaseUrl()}/credit/create`,
-          formData,
+          {
+            ...formData,
+            amount: isUnlimited && !formData.amount ? 0 : parseFloat(formData.amount || '0'),
+            unlimitedCredit: isUnlimited,
+          },
           { headers: { Authorization: token || '' } }
         );
         Toast.show({
@@ -389,7 +417,11 @@ const CreditManagementScreen = () => {
         </View>
       </View>
       <View style={styles.creditDetails}>
-        <Text style={styles.amountText}>₹ {item.amount.toLocaleString('en-IN')}</Text>
+        <Text style={styles.amountText}>
+          {item.unlimitedCredit && item.creditType === 'Given'
+            ? 'Unlimited'
+            : `₹ ${item.amount.toLocaleString('en-IN')}`}
+        </Text>
         {item.description && (
           <Text style={styles.descriptionText}>{item.description}</Text>
         )}
@@ -439,7 +471,14 @@ const CreditManagementScreen = () => {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Credit Management</Text>
+        <View>
+          <Text style={styles.headerTitle}>Credit Management</Text>
+          {smsCredits != null && (
+            <Text style={{ color: '#666', marginTop: 2 }}>
+              Remaining SMS credits: {smsCredits.toLocaleString('en-IN')}
+            </Text>
+          )}
+        </View>
         {!isTrashView(viewMode) && (
           <TouchableOpacity style={styles.addButton} onPress={() => handleOpenModal()}>
             <Icon name="add" size={24} color="#fff" />
@@ -594,15 +633,6 @@ const CreditManagementScreen = () => {
                 <Icon name="arrow-drop-down" size={20} color="#666" />
               </TouchableOpacity>
 
-              <Text style={styles.formLabel}>Amount (₹) *</Text>
-              <TextInput
-                style={styles.formInput}
-                value={formData.amount}
-                onChangeText={(text) => setFormData({ ...formData, amount: text.replace(/[^0-9.]/g, '') })}
-                placeholder="Enter amount"
-                keyboardType="numeric"
-              />
-
               <Text style={styles.formLabel}>Credit Type</Text>
               <TouchableOpacity
                 style={styles.formInput}
@@ -611,6 +641,28 @@ const CreditManagementScreen = () => {
                 <Text style={styles.formInputText}>{formData.creditType}</Text>
                 <Icon name="arrow-drop-down" size={20} color="#666" />
               </TouchableOpacity>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <Text style={[styles.formLabel, { flex: 1, marginBottom: 0 }]}>
+                  Unlimited credit
+                </Text>
+                <Switch
+                  value={Boolean(formData.unlimitedCredit)}
+                  onValueChange={(value) => setFormData({ ...formData, unlimitedCredit: value })}
+                />
+              </View>
+
+              <Text style={styles.formLabel}>
+                Amount (₹){formData.unlimitedCredit && formData.creditType === 'Given' && !editingCredit ? '' : ' *'}
+              </Text>
+              <TextInput
+                style={styles.formInput}
+                value={formData.amount}
+                onChangeText={(text) => setFormData({ ...formData, amount: text.replace(/[^0-9.]/g, '') })}
+                placeholder="Enter amount"
+                keyboardType="numeric"
+                editable={!(formData.unlimitedCredit && formData.creditType === 'Given' && !editingCredit)}
+              />
 
               <Text style={styles.formLabel}>Credit For *</Text>
               <TouchableOpacity

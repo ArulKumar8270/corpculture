@@ -83,9 +83,10 @@ const handleSuccess = async (req, res) => {
 
         const orderObject = mapValidatedOrderItems(priced.items);
 
+        const employeePhone = String(req.user?.phone || "").replace(/\D/g, "").slice(-10);
         const shippingObject =
             shippingInfo && typeof shippingInfo === "object"
-                ? shippingInfo
+                ? { ...shippingInfo, ...(employeePhone.length === 10 ? { phoneNo: employeePhone } : {}) }
                 : {
                       address: session?.customer_details?.address?.line1,
                       city: session?.customer_details?.address?.city,
