@@ -16,10 +16,12 @@ const sanitizeCompanyPayload = (body = {}) => {
         payload.contactPersons = payload.contactPersons
             .filter((person) => person && String(person.name || "").trim() && String(person.mobile || "").trim())
             .map((person) => ({
-                ...person,
                 name: String(person.name).trim(),
                 mobile: String(person.mobile).trim(),
                 email: String(person.email || "").trim(),
+                designation: String(person.designation || "").trim(),
+                dob: String(person.dob || "").trim(),
+                canReceiveCreditOtp: Boolean(person.canReceiveCreditOtp),
             }));
     }
     return payload;

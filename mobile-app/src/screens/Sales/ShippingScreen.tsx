@@ -81,6 +81,11 @@ const ShippingScreen = () => {
   const [otp, setOtp] = useState('');
   const [otpPreview, setOtpPreview] = useState('');
   const [otpPhoneMasked, setOtpPhoneMasked] = useState('');
+  const [otpRecipientName, setOtpRecipientName] = useState('');
+  const [otpRecipients, setOtpRecipients] = useState<
+    Array<{ name: string; mobile: string; designation?: string }>
+  >([]);
+  const [selectedOtpRecipient, setSelectedOtpRecipient] = useState('');
   const [sendingOtp, setSendingOtp] = useState(false);
 
   const [address, setAddress] = useState('');
@@ -203,6 +208,64 @@ const ShippingScreen = () => {
     };
     fetchCreditBalance();
   }, [token, activeCompanyId]);
+
+  useEffect(() => {
+    const loadOtpRecipients = async () => {
+      setOtpSent(false);
+      setOtp('');
+      setOtpPreview('');
+      setOtpPhoneMasked('');
+      setOtpRecipientName('');
+      setSelectedOtpRecipient('');
+
+      if (!token || !activeCompanyId) {
+        setOtpRecipients([]);
+        return;
+      }
+
+      const fromCompany = (() => {
+        const company = Array.isArray(companyDetails)
+          ? companyDetails.find((c: any) => String(c._id) === String(activeCompanyId))
+          : null;
+        if (!company?.contactPersons?.length) return [];
+        return company.contactPersons
+          .filter((p: any) => p?.canReceiveCreditOtp)
+          .map((p: any) => ({
+            name: String(p.name || '').trim(),
+            mobile: String(p.mobile || '').replace(/\D/g, '').slice(-10),
+            designation: String(p.designation || '').trim(),
+          }))
+          .filter((p: any) => p.name && p.mobile.length === 10);
+      })();
+
+      if (fromCompany.length) {
+        setOtpRecipients(fromCompany);
+        if (fromCompany.length === 1) setSelectedOtpRecipient(fromCompany[0].mobile);
+      }
+
+      try {
+        const { data } = await axios.get(`${getApiBaseUrl()}/credit/otp/recipients`, {
+          params: { companyId: activeCompanyId },
+          headers: { Authorization: token },
+        });
+        const recipients = Array.isArray(data?.recipients)
+          ? data.recipients
+              .map((p: any) => ({
+                name: String(p.name || '').trim(),
+                mobile: String(p.mobile || '').replace(/\D/g, '').slice(-10),
+                designation: String(p.designation || '').trim(),
+              }))
+              .filter((p: any) => p.name && p.mobile.length === 10)
+          : [];
+        setOtpRecipients(recipients);
+        if (recipients.length === 1) setSelectedOtpRecipient(recipients[0].mobile);
+      } catch (error) {
+        console.error('Error loading OTP recipients:', error);
+        if (!fromCompany.length) setOtpRecipients([]);
+      }
+    };
+    loadOtpRecipients();
+  }, [token, activeCompanyId, companyDetails]);
 
   const loadShippingInfo = async () => {
     try {
@@ -591,11 +654,30 @@ const ShippingScreen = () => {
       });
       return;
     }
+    if (!otpRecipients.length) {
+      Toast.show({
+        type: 'error',
+        text1: 'No OTP Recipients',
+        text2: 'Ask admin to enable contact persons for credit OTP on this company.',
+      });
+      return;
+    }
+    if (!selectedOtpRecipient) {
+      Toast.show({
+        type: 'error',
+        text1: 'Select Recipient',
+        text2: 'Choose who should receive the OTP',
+      });
+      return;
+    }
     setSendingOtp(true);
     try {
       const { data } = await axios.post(
         `${getApiBaseUrl()}/credit/otp/send`,
-        {},
+        {
+          companyId: activeCompanyId,
+          recipientMobile: selectedOtpRecipient,
+        },
         { headers: { Authorization: token } }
       );
       if (!data?.success) {
@@ -609,11 +691,12 @@ const ShippingScreen = () => {
       setOtpSent(true);
       setOtp('');
       setOtpPhoneMasked(data.phoneMasked || '');
+      setOtpRecipientName(data.recipientName || '');
       setOtpPreview(data.otpPreview || '');
       Toast.show({
         type: 'success',
         text1: 'OTP Sent',
-        text2: data.message || 'OTP sent to your mobile number',
+        text2: data.message || 'OTP sent',
       });
     } catch (error: any) {
       Toast.show({
@@ -877,6 +960,8 @@ const ShippingScreen = () => {
               setOtpSent(false);
               setOtp('');
               setOtpPreview('');
+              setOtpPhoneMasked('');
+              setOtpRecipientName('');
             }}
             disabled={!creditCoversOrder}
           >
@@ -897,14 +982,51 @@ const ShippingScreen = () => {
                   Order total exceeds available credit
                 </Text>
               )}
-              {payOnCredit && (
-                <Text style={styles.creditBalance}>
-                  OTP will be sent to your logged-in mobile number
-                  {user?.phone ? ` ending ${String(user.phone).slice(-4)}` : ''}.
-                </Text>
-              )}
             </View>
           </TouchableOpacity>
+        )}
+
+        {payOnCredit && (
+          <View style={{ marginTop: 8, marginBottom: 4 }}>
+            <Text style={styles.creditLabel}>Send OTP to</Text>
+            {!otpRecipients.length ? (
+              <Text style={styles.creditWarning}>
+                No contacts are enabled to receive credit OTP. Ask admin to select recipients on the company.
+              </Text>
+            ) : (
+              otpRecipients.map((person) => (
+                <TouchableOpacity
+                  key={person.mobile}
+                  style={styles.otpRecipientRow}
+                  onPress={() => {
+                    setSelectedOtpRecipient(person.mobile);
+                    setOtpSent(false);
+                    setOtp('');
+                    setOtpPreview('');
+                    setOtpPhoneMasked('');
+                    setOtpRecipientName('');
+                  }}
+                >
+                  <Icon
+                    name={
+                      selectedOtpRecipient === person.mobile
+                        ? 'radio-button-checked'
+                        : 'radio-button-unchecked'
+                    }
+                    size={20}
+                    color="#019ee3"
+                  />
+                  <View style={{ flex: 1, marginLeft: 8 }}>
+                    <Text style={styles.creditLabel}>{person.name}</Text>
+                    <Text style={styles.creditBalance}>
+                      {person.mobile}
+                      {person.designation ? ` · ${person.designation}` : ''}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ))
+            )}
+          </View>
         )}
 
         {payOnCredit && otpSent && (
@@ -918,14 +1040,22 @@ const ShippingScreen = () => {
               maxLength={6}
             />
             {!!otpPhoneMasked && (
-              <Text style={styles.creditBalance}>OTP sent to {otpPhoneMasked}</Text>
+              <Text style={styles.creditBalance}>
+                OTP sent to{' '}
+                {otpRecipientName
+                  ? `${otpRecipientName} (${otpPhoneMasked})`
+                  : otpPhoneMasked}
+              </Text>
             )}
             {!!otpPreview && (
               <Text style={styles.creditWarning}>
                 SMS API is not configured yet. OTP: {otpPreview}
               </Text>
             )}
-            <TouchableOpacity onPress={handleSendCreditOtp} disabled={sendingOtp}>
+            <TouchableOpacity
+              onPress={handleSendCreditOtp}
+              disabled={sendingOtp || !selectedOtpRecipient}
+            >
               <Text style={{ color: '#019ee3', fontWeight: '600', marginTop: 6 }}>
                 {sendingOtp ? 'Sending OTP...' : 'Resend OTP'}
               </Text>
@@ -981,9 +1111,23 @@ const ShippingScreen = () => {
 
         {payOnCredit ? (
           <TouchableOpacity
-            style={[styles.paymentButton, (loading || paying || sendingOtp) && styles.paymentButtonDisabled]}
+            style={[
+              styles.paymentButton,
+              (loading ||
+                paying ||
+                sendingOtp ||
+                !otpRecipients.length ||
+                !selectedOtpRecipient) &&
+                styles.paymentButtonDisabled,
+            ]}
             onPress={handleSkipPayment}
-            disabled={loading || paying || sendingOtp}
+            disabled={
+              loading ||
+              paying ||
+              sendingOtp ||
+              !otpRecipients.length ||
+              !selectedOtpRecipient
+            }
           >
             {loading || sendingOtp ? (
               <ActivityIndicator color="#fff" />
@@ -1188,6 +1332,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#d32f2f',
     marginTop: 2,
+  },
+  otpRecipientRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#d7eef7',
+    borderRadius: 8,
+    backgroundColor: '#f7fcfe',
   },
   assuredRow: {
     flexDirection: 'row',

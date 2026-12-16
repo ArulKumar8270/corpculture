@@ -473,11 +473,11 @@ const CreditManagementScreen = () => {
       <View style={styles.header}>
         <View>
           <Text style={styles.headerTitle}>Credit Management</Text>
-          {smsCredits != null && (
+          {/* {smsCredits != null && (
             <Text style={{ color: '#666', marginTop: 2 }}>
               Remaining SMS credits: {smsCredits.toLocaleString('en-IN')}
             </Text>
-          )}
+          )} */}
         </View>
         {!isTrashView(viewMode) && (
           <TouchableOpacity style={styles.addButton} onPress={() => handleOpenModal()}>

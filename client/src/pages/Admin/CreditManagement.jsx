@@ -521,7 +521,7 @@ const CreditManagement = () => {
             <div className="flex justify-between items-center mb-6 gap-3 flex-wrap">
                 <div>
                     <h1 className="text-2xl font-bold text-[#019ee3]">Credit Management</h1>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    {/* <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                         Remaining SMS credits:{' '}
                         {smsCreditsLoading
                             ? 'Loading...'
@@ -530,7 +530,7 @@ const CreditManagement = () => {
                                     smsCredits.routeName ? ` (${smsCredits.routeName})` : ''
                                 }`
                               : 'Unavailable'}
-                    </Typography>
+                    </Typography> */}
                 </div>
                 <Button
                     variant="contained"

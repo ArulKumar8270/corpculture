@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import CreditOtp from "../../models/creditOtpModel.js";
+import companyModel from "../../models/companyModel.js";
 import { sendCreditOtpSms, getSmsRemainingCredits } from "../../utils/sendCreditOtpSms.js";
 
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -16,16 +17,91 @@ const maskPhone = (phone) => {
     return `${"*".repeat(Math.max(0, digits.length - 4))}${digits.slice(-4)}`;
 };
 
-export const sendCreditCheckoutOtp = async (req, res) => {
+const getCreditOtpRecipients = (company) => {
+    if (!company || !Array.isArray(company.contactPersons)) return [];
+    return company.contactPersons
+        .filter((person) => person && person.canReceiveCreditOtp)
+        .map((person) => ({
+            name: String(person.name || "").trim(),
+            mobile: normalizePhone(person.mobile),
+            designation: String(person.designation || "").trim(),
+        }))
+        .filter((person) => person.name && person.mobile.length >= 10);
+};
+
+export const listCreditOtpRecipients = async (req, res) => {
     try {
-        const phone = normalizePhone(req.user?.phone);
-        if (!phone || phone.length < 10) {
+        const companyId = String(req.query?.companyId || "").trim();
+        if (!companyId) {
             return res.status(400).send({
                 success: false,
-                message: "Logged-in employee mobile number is missing. Update the profile phone first.",
+                message: "companyId is required",
             });
         }
 
+        const company = await companyModel.findById(companyId).lean();
+        if (!company) {
+            return res.status(404).send({
+                success: false,
+                message: "Company not found",
+            });
+        }
+
+        const recipients = getCreditOtpRecipients(company);
+        return res.status(200).send({
+            success: true,
+            recipients,
+            companyName: company.companyName || "",
+        });
+    } catch (error) {
+        console.error("Error listing credit OTP recipients:", error);
+        return res.status(500).send({
+            success: false,
+            message: "Failed to load OTP recipients",
+            error: error.message,
+        });
+    }
+};
+
+export const sendCreditCheckoutOtp = async (req, res) => {
+    try {
+        const companyId = String(req.body?.companyId || "").trim();
+        const recipientMobile = normalizePhone(req.body?.recipientMobile);
+
+        if (!companyId) {
+            return res.status(400).send({
+                success: false,
+                message: "Select a company to send credit OTP",
+            });
+        }
+        if (!recipientMobile || recipientMobile.length < 10) {
+            return res.status(400).send({
+                success: false,
+                message: "Select a contact person to receive the OTP",
+            });
+        }
+
+        const company = await companyModel.findById(companyId).lean();
+        if (!company) {
+            return res.status(404).send({
+                success: false,
+                message: "Company not found",
+            });
+        }
+
+        const recipients = getCreditOtpRecipients(company);
+        const selected = recipients.find(
+            (person) => person.mobile === recipientMobile || person.mobile.slice(-10) === recipientMobile.slice(-10)
+        );
+        if (!selected) {
+            return res.status(400).send({
+                success: false,
+                message:
+                    "Selected contact is not allowed to receive credit OTP. Ask admin to enable OTP recipients on the company.",
+            });
+        }
+
+        const phone = selected.mobile.slice(-10);
         const otp = String(crypto.randomInt(100000, 1000000));
         await CreditOtp.deleteMany({ userId: req.user._id, consumed: false });
 
@@ -34,6 +110,8 @@ export const sendCreditCheckoutOtp = async (req, res) => {
             phone,
             otpHash: hashValue(otp),
             expiresAt: new Date(Date.now() + OTP_TTL_MS),
+            companyId,
+            recipientName: selected.name,
         });
 
         const sms = await sendCreditOtpSms(phone, otp);
@@ -51,9 +129,10 @@ export const sendCreditCheckoutOtp = async (req, res) => {
         return res.status(200).send({
             success: true,
             message: sms.sent
-                ? `OTP sent to ${maskPhone(phone)}`
-                : `OTP generated for ${maskPhone(phone)}. SMS API is not configured yet.`,
+                ? `OTP sent to ${selected.name} (${maskPhone(phone)})`
+                : `OTP generated for ${selected.name} (${maskPhone(phone)}). SMS API is not configured yet.`,
             phoneMasked: maskPhone(phone),
+            recipientName: selected.name,
             smsSent: Boolean(sms.sent),
             // Until SMS is connected, return OTP so checkout can still be verified locally.
             ...(!sms.configured ? { otpPreview: otp } : {}),

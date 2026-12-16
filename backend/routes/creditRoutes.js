@@ -11,6 +11,7 @@ import {
     restoreCredit
 } from "../controllers/credit/creditController.js";
 import {
+    listCreditOtpRecipients,
     sendCreditCheckoutOtp,
     verifyCreditCheckoutOtp,
     getSmsCreditsForAdmin,
@@ -24,7 +25,8 @@ router.post("/create", requireSignIn, isAdminOrEmployee, createCredit);
 // Get available credit for logged-in company user || GET
 router.get("/balance", requireSignIn, getMyCompanyCreditBalance);
 
-// OTP for credit checkout, sent to the logged-in employee mobile number
+// OTP for credit checkout — sent to company-selected contact persons
+router.get("/otp/recipients", requireSignIn, listCreditOtpRecipients);
 router.post("/otp/send", requireSignIn, sendCreditCheckoutOtp);
 router.post("/otp/verify", requireSignIn, verifyCreditCheckoutOtp);
 router.get("/sms-credits", requireSignIn, isAdminOrEmployee, getSmsCreditsForAdmin);

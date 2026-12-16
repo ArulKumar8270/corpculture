@@ -12,6 +12,8 @@ import {
     MenuItem,
     IconButton,
     CircularProgress, // Added for loading state
+    FormControlLabel,
+    Checkbox,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -41,7 +43,14 @@ const AddCompany = () => {
     // Changed to array of objects { address: '', pincode: '' }
     const [serviceDeliveryAddresses, setServiceDeliveryAddresses] = useState([{ address: '', pincode: '' }]);
     const [contactPersons, setContactPersons] = useState([
-        { name: auth?.user?.role === 0 ? auth?.user?.name : '', mobile: auth?.user?.role === 0 ? auth?.user?.phone : '', email: auth?.user?.role === 0 ? auth?.user?.email : '', designation: '', dob: '' }
+        {
+            name: auth?.user?.role === 0 ? auth?.user?.name : '',
+            mobile: auth?.user?.role === 0 ? auth?.user?.phone : '',
+            email: auth?.user?.role === 0 ? auth?.user?.email : '',
+            designation: '',
+            dob: '',
+            canReceiveCreditOtp: false,
+        }
     ]); // Array of objects for contact persons
 
     const [loading, setLoading] = useState(false); // For form submission loading
@@ -83,7 +92,16 @@ const AddCompany = () => {
                                 )
                                 : [{ address: '', pincode: '' }]
                         );
-                        setContactPersons(company.contactPersons?.length > 0 ? company.contactPersons.map(person => ({ ...person, designation: person.designation || '', dob: person.dob || '' })) : [{ name: '', mobile: '', email: '', designation: '', dob: '' }]);
+                        setContactPersons(
+                            company.contactPersons?.length > 0
+                                ? company.contactPersons.map((person) => ({
+                                      ...person,
+                                      designation: person.designation || '',
+                                      dob: person.dob || '',
+                                      canReceiveCreditOtp: Boolean(person.canReceiveCreditOtp),
+                                  }))
+                                : [{ name: '', mobile: '', email: '', designation: '', dob: '', canReceiveCreditOtp: false }]
+                        );
                     } else {
                         toast.error(data?.message || 'Failed to fetch company details.');
                         // Redirect if company not found
@@ -135,7 +153,10 @@ const AddCompany = () => {
     };
 
     const addContactPerson = () => {
-        setContactPersons(prev => [...prev, { name: '', mobile: '', email: '', designation: '', dob: '' }]);
+        setContactPersons((prev) => [
+            ...prev,
+            { name: '', mobile: '', email: '', designation: '', dob: '', canReceiveCreditOtp: false },
+        ]);
     };
 
     const removeContactPerson = (index) => {
@@ -470,8 +491,29 @@ const AddCompany = () => {
                                             </IconButton>
                                         )}
                                     </Grid>
+                                    <Grid item xs={12}>
+                                        <FormControlLabel
+                                            control={
+                                                <Checkbox
+                                                    checked={Boolean(person.canReceiveCreditOtp)}
+                                                    onChange={(e) =>
+                                                        handleContactPersonChange(
+                                                            index,
+                                                            'canReceiveCreditOtp',
+                                                            e.target.checked
+                                                        )
+                                                    }
+                                                    size="small"
+                                                />
+                                            }
+                                            label="Can receive OTP for company credit purchases"
+                                        />
+                                    </Grid>
                                 </Grid>
                             ))}
+                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                                Employees will choose from selected contacts when paying with company credit.
+                            </Typography>
                             <Button
                                 variant="outlined"
                                 startIcon={<AddIcon />}

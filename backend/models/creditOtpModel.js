@@ -43,6 +43,16 @@ const creditOtpSchema = new mongoose.Schema(
             type: String,
             default: "",
         },
+        companyId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Company",
+            required: false,
+        },
+        recipientName: {
+            type: String,
+            default: "",
+            trim: true,
+        },
     },
     { timestamps: true }
 );

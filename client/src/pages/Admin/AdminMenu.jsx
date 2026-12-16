@@ -1277,11 +1277,11 @@ const AdminMenu = ({ toggleMenu }) => {
                                         >
                                             <div className="h-10 px-8 flex items-center">
                                                 Credit
-                                                {smsCredits != null && (
+                                                {/* {smsCredits != null && (
                                                     <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">
                                                         SMS {Number(smsCredits).toLocaleString('en-IN')}
                                                     </span>
-                                                )}
+                                                )} */}
                                             </div>
                                         </NavLink>)}
                                         {hasPermission('otherSettingsGift') && (<NavLink

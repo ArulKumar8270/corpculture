@@ -54,6 +54,9 @@ const Shipping = () => {
     const [otp, setOtp] = useState("");
     const [otpPreview, setOtpPreview] = useState("");
     const [otpPhoneMasked, setOtpPhoneMasked] = useState("");
+    const [otpRecipientName, setOtpRecipientName] = useState("");
+    const [otpRecipients, setOtpRecipients] = useState([]);
+    const [selectedOtpRecipient, setSelectedOtpRecipient] = useState("");
     const [sendingOtp, setSendingOtp] = useState(false);
     const [placingCreditOrder, setPlacingCreditOrder] = useState(false);
     const lastAppliedCompanyRef = useRef(null);
@@ -131,6 +134,69 @@ const Shipping = () => {
         };
         fetchCreditBalance();
     }, [auth?.token, activeCompanyId]);
+
+    useEffect(() => {
+        const loadOtpRecipients = async () => {
+            setOtpSent(false);
+            setOtp("");
+            setOtpPreview("");
+            setOtpPhoneMasked("");
+            setOtpRecipientName("");
+            setSelectedOtpRecipient("");
+
+            if (!auth?.token || !activeCompanyId) {
+                setOtpRecipients([]);
+                return;
+            }
+
+            const fromCompany = (() => {
+                const company = Array.isArray(companyDetails)
+                    ? companyDetails.find((c) => String(c._id) === String(activeCompanyId))
+                    : null;
+                if (!company?.contactPersons?.length) return [];
+                return company.contactPersons
+                    .filter((p) => p?.canReceiveCreditOtp)
+                    .map((p) => ({
+                        name: String(p.name || "").trim(),
+                        mobile: String(p.mobile || "").replace(/\D/g, "").slice(-10),
+                        designation: String(p.designation || "").trim(),
+                    }))
+                    .filter((p) => p.name && p.mobile.length === 10);
+            })();
+
+            if (fromCompany.length) {
+                setOtpRecipients(fromCompany);
+                if (fromCompany.length === 1) {
+                    setSelectedOtpRecipient(fromCompany[0].mobile);
+                }
+            }
+
+            try {
+                const { data } = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/otp/recipients`,
+                    {
+                        params: { companyId: activeCompanyId },
+                        headers: { Authorization: auth.token },
+                    }
+                );
+                const recipients = Array.isArray(data?.recipients)
+                    ? data.recipients.map((p) => ({
+                          name: String(p.name || "").trim(),
+                          mobile: String(p.mobile || "").replace(/\D/g, "").slice(-10),
+                          designation: String(p.designation || "").trim(),
+                      })).filter((p) => p.name && p.mobile.length === 10)
+                    : [];
+                setOtpRecipients(recipients);
+                if (recipients.length === 1) {
+                    setSelectedOtpRecipient(recipients[0].mobile);
+                }
+            } catch (error) {
+                console.error("Error loading OTP recipients:", error);
+                if (!fromCompany.length) setOtpRecipients([]);
+            }
+        };
+        loadOtpRecipients();
+    }, [auth?.token, activeCompanyId, companyDetails]);
 
     const validateAndStoreCheckoutInfo = () => {
         const ref = String(orderReferenceNo || "").trim();
@@ -223,15 +289,24 @@ const Shipping = () => {
             );
             return;
         }
-        if (!auth?.user?.phone) {
-            toast.error("Logged-in employee mobile number is missing");
+        if (!otpRecipients.length) {
+            toast.error(
+                "No OTP recipients configured for this company. Ask admin to enable contacts for credit OTP."
+            );
+            return;
+        }
+        if (!selectedOtpRecipient) {
+            toast.error("Select who should receive the OTP");
             return;
         }
         try {
             setSendingOtp(true);
             const { data } = await axios.post(
                 `${import.meta.env.VITE_SERVER_URL}/api/v1/credit/otp/send`,
-                {},
+                {
+                    companyId: activeCompanyId,
+                    recipientMobile: selectedOtpRecipient,
+                },
                 { headers: { Authorization: auth?.token } }
             );
             if (!data?.success) {
@@ -241,8 +316,9 @@ const Shipping = () => {
             setOtpSent(true);
             setOtp("");
             setOtpPhoneMasked(data.phoneMasked || "");
+            setOtpRecipientName(data.recipientName || "");
             setOtpPreview(data.otpPreview || "");
-            toast.success(data.message || "OTP sent to your mobile number");
+            toast.success(data.message || "OTP sent");
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to send OTP");
         } finally {
@@ -467,6 +543,8 @@ const Shipping = () => {
                                                     setOtpSent(false);
                                                     setOtp("");
                                                     setOtpPreview("");
+                                                    setOtpPhoneMasked("");
+                                                    setOtpRecipientName("");
                                                 }}
                                                 disabled={!creditCoversOrder}
                                                 className="w-4 h-4"
@@ -489,13 +567,50 @@ const Shipping = () => {
                                             </p>
                                         )}
                                         {payOnCredit && (
-                                            <p className="text-sm text-gray-600 mt-2">
-                                                OTP will be sent to the logged-in employee mobile number
-                                                {auth?.user?.phone
-                                                    ? ` ending ${String(auth.user.phone).slice(-4)}`
-                                                    : ""}
-                                                .
-                                            </p>
+                                            <div className="mt-3">
+                                                <p className="text-sm font-medium text-gray-700 mb-2">
+                                                    Send OTP to
+                                                </p>
+                                                {!otpRecipients.length ? (
+                                                    <p className="text-sm text-red-600">
+                                                        No contacts are enabled to receive credit OTP for this company.
+                                                        Ask admin to select recipients on the company profile.
+                                                    </p>
+                                                ) : (
+                                                    <div className="flex flex-col gap-2">
+                                                        {otpRecipients.map((person) => (
+                                                            <label
+                                                                key={person.mobile}
+                                                                className="flex items-start gap-2 cursor-pointer rounded-md border border-gray-200 px-3 py-2 hover:border-[#019ee3]/60"
+                                                            >
+                                                                <input
+                                                                    type="radio"
+                                                                    name="creditOtpRecipient"
+                                                                    checked={selectedOtpRecipient === person.mobile}
+                                                                    onChange={() => {
+                                                                        setSelectedOtpRecipient(person.mobile);
+                                                                        setOtpSent(false);
+                                                                        setOtp("");
+                                                                        setOtpPreview("");
+                                                                        setOtpPhoneMasked("");
+                                                                        setOtpRecipientName("");
+                                                                    }}
+                                                                    className="mt-1"
+                                                                />
+                                                                <span className="text-sm text-gray-700">
+                                                                    <span className="font-medium">{person.name}</span>
+                                                                    <span className="block text-gray-500">
+                                                                        {person.mobile}
+                                                                        {person.designation
+                                                                            ? ` · ${person.designation}`
+                                                                            : ""}
+                                                                    </span>
+                                                                </span>
+                                                            </label>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
                                         )}
                                         {payOnCredit && otpSent && (
                                             <div className="mt-3 flex flex-col gap-2">
@@ -511,7 +626,10 @@ const Shipping = () => {
                                                 />
                                                 {otpPhoneMasked ? (
                                                     <p className="text-xs text-gray-500">
-                                                        OTP sent to {otpPhoneMasked}
+                                                        OTP sent to{" "}
+                                                        {otpRecipientName
+                                                            ? `${otpRecipientName} (${otpPhoneMasked})`
+                                                            : otpPhoneMasked}
                                                     </p>
                                                 ) : null}
                                                 {otpPreview ? (
@@ -522,7 +640,7 @@ const Shipping = () => {
                                                 <button
                                                     type="button"
                                                     onClick={handleSendCreditOtp}
-                                                    disabled={sendingOtp}
+                                                    disabled={sendingOtp || !selectedOtpRecipient}
                                                     className="text-sm text-[#019ee3] font-medium text-left"
                                                 >
                                                     {sendingOtp ? "Sending OTP..." : "Resend OTP"}
@@ -556,7 +674,11 @@ const Shipping = () => {
                                                 if (!ok) return;
                                                 await handleSendCreditOtp();
                                             }}
-                                            disabled={sendingOtp}
+                                            disabled={
+                                                sendingOtp ||
+                                                !otpRecipients.length ||
+                                                !selectedOtpRecipient
+                                            }
                                             className="bg-gray-900 hover:bg-gray-800 w-full sm:w-[40%] mt-6 py-4 px-2 text-lg font-bold text-white shadow-lg rounded-xl uppercase outline-none transition disabled:opacity-60"
                                         >
                                             {sendingOtp ? "Sending OTP..." : "Send OTP & Use Credit"}
