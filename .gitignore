@@ -1,1 +1,6 @@
 *.apk
+*.keystore
+*.jks
+.env
+.env.*
+!.env.example
