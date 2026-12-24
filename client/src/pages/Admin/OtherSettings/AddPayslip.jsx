@@ -26,7 +26,14 @@ const defaultEarnings = {
     foodAllowance: 0,
     incentives: 0,
 };
-const defaultDeductions = { taxPayable: 0, advanceAmount: 0 };
+const defaultDeductions = { taxPayable: 0, advanceAmount: 0, lopAmount: 0 };
+const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
+const computeLopAmount = (basic, paidDays, lopDays) => {
+    const lop = Number(lopDays) || 0;
+    const totalDays = (Number(paidDays) || 0) + lop;
+    if (lop <= 0 || totalDays <= 0) return 0;
+    return roundMoney(((Number(basic) || 0) / totalDays) * lop);
+};
 const defaultRatings = { timing: 0, leave: 0, workFb: 0, incentive: 0, firmFb: 0 };
 
 /** Normalize salary / allowance from API (string, number, null). */
@@ -193,7 +200,16 @@ const AddPayslip = () => {
                 setPayDate(p.payDate ? dayjs(p.payDate).format("YYYY-MM-DD") : dayjs().format("YYYY-MM-DD"));
                 setPaidDays(Number(p.paidDays) || 0);
                 setLopDays(Number(p.lopDays) || 0);
-                setEarnings({ ...defaultEarnings, ...(p.earnings || {}) });
+                setEarnings({
+                    ...defaultEarnings,
+                    ...(p.earnings || {}),
+                    petrolAllowance: roundMoney(p.earnings?.petrolAllowance),
+                    byBenefit: roundMoney(p.earnings?.byBenefit),
+                    basic: roundMoney(p.earnings?.basic),
+                    bikeAllowance: roundMoney(p.earnings?.bikeAllowance),
+                    foodAllowance: roundMoney(p.earnings?.foodAllowance),
+                    incentives: roundMoney(p.earnings?.incentives),
+                });
                 setDeductions({ ...defaultDeductions, ...(p.deductions || {}) });
                 setRatings({ ...defaultRatings, ...(p.ratings || {}) });
             } catch (e) {
@@ -256,13 +272,54 @@ const AddPayslip = () => {
         };
     }, [auth?.token, employeeId, payPeriodDate, payDate]);
 
+    useEffect(() => {
+        if (!employeeId || !payPeriodDate || !payDate) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const { data } = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/employee-benefits`,
+                    {
+                        headers: { Authorization: auth?.token },
+                        params: { employeeId, page: 1, limit: 1000 },
+                    }
+                );
+                if (cancelled) return;
+                const from = new Date(`${payPeriodDate}T00:00:00`);
+                const monthEnd = new Date(from.getFullYear(), from.getMonth() + 1, 0, 23, 59, 59, 999);
+                const payEnd = new Date(`${payDate}T23:59:59`);
+                const to = payEnd > monthEnd ? payEnd : monthEnd;
+                const total = (data?.benefits || []).reduce((sum, benefit) => {
+                    const created = benefit?.createdAt ? new Date(benefit.createdAt) : null;
+                    if (created && (created < from || created > to)) return sum;
+                    const product = benefit?.productId || {};
+                    const rate = Number(product.employeeCommission ?? product.commission ?? 0);
+                    return sum + (Number(benefit?.quantity) || 0) * (Number.isFinite(rate) ? rate : 0);
+                }, 0);
+                setEarnings((prev) => {
+                    if (editId && roundMoney(total) === 0 && Number(prev.byBenefit) > 0) {
+                        return prev;
+                    }
+                    return { ...prev, byBenefit: roundMoney(total) };
+                });
+            } catch {
+                if (!cancelled && !editId) {
+                    setEarnings((prev) => ({ ...prev, byBenefit: 0 }));
+                }
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [employeeId, payPeriodDate, payDate, auth?.token, editId]);
+
     // Keep petrol in sync with KM × rate (do not gate on kmLoading — avoids racing employee bike/basic sync).
     useEffect(() => {
         const km = Number(totalKm || 0);
         const price = Number(petrolPricePerKm || 0);
         const amount =
             Number.isFinite(km) && Number.isFinite(price) && km > 0 && price > 0
-                ? km * price
+                ? roundMoney(km * price)
                 : 0;
         setEarnings((prev) => ({ ...prev, petrolAllowance: amount }));
     }, [totalKm, petrolPricePerKm]);
@@ -271,9 +328,10 @@ const AddPayslip = () => {
     const handleDeductionChange = (field, value) => setDeductions((p) => ({ ...p, [field]: Number(value) || 0 }));
     const handleRatingChange = (field, value) => setRatings((p) => ({ ...p, [field]: Number(value) || 0 }));
 
-    const grossEarnings = Object.values(earnings).reduce((a, b) => a + b, 0);
-    const totalDeductions = Object.values(deductions).reduce((a, b) => a + b, 0);
-    const netPay = grossEarnings - totalDeductions;
+    const lopAmount = computeLopAmount(earnings.basic, paidDays, lopDays);
+    const grossEarnings = roundMoney(Object.values(earnings).reduce((a, b) => a + Number(b || 0), 0));
+    const totalDeductions = roundMoney((Number(deductions.taxPayable) || 0) + (Number(deductions.advanceAmount) || 0) + lopAmount);
+    const netPay = roundMoney(grossEarnings - totalDeductions);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -295,7 +353,7 @@ const AddPayslip = () => {
                 paidDays: Number(paidDays) || 0,
                 lopDays: Number(lopDays) || 0,
                 earnings,
-                deductions,
+                deductions: { ...deductions, lopAmount },
                 ratings,
             };
             if (editId) {
@@ -412,7 +470,7 @@ const AddPayslip = () => {
                                         value={earnings[key]}
                                         onChange={(e) => handleEarningChange(key, e.target.value)}
                                         inputProps={{ min: 0, step: 0.01 }}
-                                        disabled={key === "petrolAllowance" || key === "bikeAllowance"}
+                                        disabled={key === "petrolAllowance" || key === "bikeAllowance" || key === "byBenefit"}
                                         helperText={
                                             key === "bikeAllowance"
                                                 ? "From employee profile (update Bike Allowance in Add/Edit Employee)"
@@ -420,7 +478,9 @@ const AddPayslip = () => {
                                                   ? petrolPricePerKm > 0
                                                       ? `Auto: ${Number(totalKm || 0).toLocaleString("en-IN")} km × ₹${petrolPricePerKm}/KM`
                                                       : `Total KM in period: ${Number(totalKm || 0).toLocaleString("en-IN")} km (set Petrol Price ₹/KM in Settings)`
-                                                  : undefined
+                                                  : key === "byBenefit"
+                                                    ? "Auto from Employee Benefits in this pay period"
+                                                    : undefined
                                         }
                                     />
                                 </Grid>
@@ -432,6 +492,9 @@ const AddPayslip = () => {
                             </Grid>
                             <Grid item xs={12} sm={6}>
                                 <TextField fullWidth size="small" type="number" label="Advance Amount" value={deductions.advanceAmount} onChange={(e) => handleDeductionChange("advanceAmount", e.target.value)} inputProps={{ min: 0, step: 0.01 }} helperText="Advance recovery / deduction from salary" />
+                            </Grid>
+                            <Grid item xs={12} sm={6}>
+                                <TextField fullWidth size="small" type="number" label="LOP Amount" value={lopAmount} disabled helperText="Auto: basic ÷ (paid days + LOP days) × LOP days" />
                             </Grid>
 
                             <Grid item xs={12}><h3 className="font-semibold text-gray-700">Ratings (0-5)</h3></Grid>

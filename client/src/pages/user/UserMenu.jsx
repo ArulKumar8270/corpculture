@@ -73,7 +73,7 @@ const UserMenu = ({ toggleMenu }) => {
                             </div>
                         </NavLink>
                        
-                        {/* <NavLink
+                        <NavLink
                             to="./address"
                             onClick={scrollToTop}
                             className={({ isActive }) =>
@@ -86,7 +86,7 @@ const UserMenu = ({ toggleMenu }) => {
                             <div className="h-10 px-8 flex items-center">
                                 Manage Addresses
                             </div>
-                        </NavLink> */}
+                        </NavLink>
 
                         {/* <NavLink
                             to="./pan"
@@ -141,6 +141,34 @@ const UserMenu = ({ toggleMenu }) => {
                         >
                             <div className="h-10 px-8 flex items-center">
                                 My Wishlist
+                            </div>
+                        </NavLink>
+                        <NavLink
+                            to="/video-service"
+                            onClick={scrollToTop}
+                            className={({ isActive }) =>
+                                `rounded-lg mx-2 my-1 transition-all ${isActive
+                                    ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
+                                    : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
+                                }`
+                            }
+                        >
+                            <div className="h-10 px-8 flex items-center">
+                                Video Service
+                            </div>
+                        </NavLink>
+                        <NavLink
+                            to="/notice-board"
+                            onClick={scrollToTop}
+                            className={({ isActive }) =>
+                                `rounded-lg mx-2 my-1 transition-all ${isActive
+                                    ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
+                                    : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
+                                }`
+                            }
+                        >
+                            <div className="h-10 px-8 flex items-center">
+                                Notice Board
                             </div>
                         </NavLink>
 

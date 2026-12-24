@@ -125,7 +125,19 @@ const EmployeeDashboardScreen = () => {
     }
   };
 
+  const engagementKeys = [
+    'otherSettingsCompanyQr',
+    'otherSettingsQrComplaints',
+    'otherSettingsNoticeBoard',
+    'otherSettingsCustomerNotices',
+    'otherSettingsBirthday',
+    'otherSettingsVideoService',
+  ];
+
   const canAccess = (permissionKey: string, action: string = 'view') => {
+    if (permissionKey === 'customerEngagement') {
+      return isAdmin || engagementKeys.some((key) => hasPermission(key, action));
+    }
     return isAdmin || hasPermission(permissionKey, action);
   };
 
@@ -466,6 +478,14 @@ const EmployeeDashboardScreen = () => {
       screen: 'GiftSettings',
       permissionKey: 'otherSettingsGift',
       color: '#E91E63',
+    },
+    {
+      id: 'customerEngagement',
+      title: 'Customer Engagement',
+      icon: 'qr-code',
+      screen: 'CustomerEngagement',
+      permissionKey: 'customerEngagement',
+      color: '#019ee3',
     },
   ];
 

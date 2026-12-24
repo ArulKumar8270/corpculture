@@ -12,7 +12,7 @@ const formatDate = (d) => {
 const formatMoneyPdf = (n) => {
     const num = Number(n);
     if (n == null || n === "" || Number.isNaN(num)) return "Rs. 0";
-    return `Rs. ${num.toLocaleString("en-IN")}`;
+    return `Rs. ${num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 export function numberToWords(num) {
@@ -114,7 +114,9 @@ export function generatePayslipPdf(payslip, logoDataUrl = null) {
         const g = payslip.grossEarnings ?? 0;
         const d =
             payslip.totalDeductions ??
-            (Number(payslip.deductions?.taxPayable) || 0) + (Number(payslip.deductions?.advanceAmount) || 0);
+            (Number(payslip.deductions?.taxPayable) || 0) +
+            (Number(payslip.deductions?.advanceAmount) || 0) +
+            (Number(payslip.deductions?.lopAmount) || 0);
         netPay = Number(g) - Number(d);
     }
     netPay = Number(netPay);
@@ -157,9 +159,10 @@ export function generatePayslipPdf(payslip, logoDataUrl = null) {
     const rawDeductions = payslip.deductions || {};
     const tax = Number(rawDeductions.taxPayable) || 0;
     const advanceAmt = Number(rawDeductions.advanceAmount) || 0;
+    const lopAmt = Number(rawDeductions.lopAmount) || 0;
     const totalDed = (payslip.totalDeductions != null && !Number.isNaN(Number(payslip.totalDeductions)))
         ? Number(payslip.totalDeductions)
-        : tax + advanceAmt;
+        : tax + advanceAmt + lopAmt;
 
     const tableLeft = 14;
     const tableRight = pageW - 14;
@@ -216,6 +219,12 @@ export function generatePayslipPdf(payslip, logoDataUrl = null) {
     doc.setFont(undefined, "normal");
     doc.text("Advance Amount", tableLeft + 4, y + 4);
     doc.text(formatMoneyPdf(advanceAmt), amountColRight, y + 4, { align: "right" });
+    doc.text("-", ytdColRight, y + 4, { align: "right" });
+    drawLine(doc, tableLeft, y + rowH, tableRight, y + rowH);
+    y += rowH;
+    doc.setFont(undefined, "normal");
+    doc.text("LOP Amount", tableLeft + 4, y + 4);
+    doc.text(formatMoneyPdf(lopAmt), amountColRight, y + 4, { align: "right" });
     doc.text("-", ytdColRight, y + 4, { align: "right" });
     drawLine(doc, tableLeft, y + rowH, tableRight, y + rowH);
     y += rowH;

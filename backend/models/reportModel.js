@@ -155,6 +155,11 @@ const reportSchema = new mongoose.Schema({
         trim: true,
         default: [],
     },
+    signedReportLink: {
+        type: [String],
+        trim: true,
+        default: [],
+    },
 }, { timestamps: true }); // Adds createdAt and updatedAt timestamps
 
 function coerceSendDetailsToOnDoc(doc) {

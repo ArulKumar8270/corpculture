@@ -111,18 +111,18 @@ const CartItem = ({ product, inCart }) => {
                             <label className="flex items-center gap-2 mt-2 text-sm font-medium text-gray-700">
                                 <input
                                     type="checkbox"
-                                    value={sendInvoice}
+                                    checked={Boolean(sendInvoice)}
                                     className="accent-primaryBlue w-4 h-4"
-                                    onChange={() => setSendInvoice((prev) => !prev)} // Add handler if you want to track selection
+                                    onChange={() => setSendInvoice((prev) => !prev)}
                                 />
                                 Send Quotation with this item
                             </label>
                             <label className="flex items-center gap-2 mt-2 text-sm font-medium text-gray-700">
                                 <input
                                     type="checkbox"
-                                    value={isInstalation}
+                                    checked={Boolean(isInstalation)}
                                     className="accent-primaryBlue w-4 h-4"
-                                    onChange={() => setIsInstalation((prev) => !prev)} // Add handler if you want to track selection
+                                    onChange={() => setIsInstalation((prev) => !prev)}
                                 />
                                 Installation Required
                             </label>

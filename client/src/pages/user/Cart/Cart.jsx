@@ -14,7 +14,10 @@ import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 // Import the CompanyRegistrationForm component
 import CompanyRegistrationForm from '../CompanyRegistration/CompanyRegistrationForm'; // {{ edit_1 }}
-import { storeCompanyShippingInfo } from '../../../utils/companyShipping';
+import {
+    downloadQuotation,
+    getQuotationDownloadUrl,
+} from "../../../utils/quotationDownload";
 
 
 const Cart = () => {
@@ -35,6 +38,8 @@ const Cart = () => {
     const [isLoading, setIsLoading] = useState(false);
     // State to control the visibility of the company registration modal
     const [showCompanyModal, setShowCompanyModal] = useState(false); // {{ edit_2 }}
+    const [quotations, setQuotations] = useState([]);
+    const [quotationLoadingId, setQuotationLoadingId] = useState("");
 
     useEffect(() => {
         setRefetch(!refetch)
@@ -47,6 +52,40 @@ const Cart = () => {
             setShowCompanyModal(true)
         }
     }, [selectedCompany, isLoading, isCompanyEnabled, companyDetails, refetch])
+
+    useEffect(() => {
+        try {
+            const stored = JSON.parse(localStorage.getItem("quotationSendTo") || "[]");
+            if (Array.isArray(stored) && stored.length) {
+                setSelectedUserIds(stored.map((email) => String(email)));
+            }
+        } catch {
+            // ignore invalid stored recipients
+        }
+    }, []);
+
+    useEffect(() => {
+        localStorage.setItem("quotationSendTo", JSON.stringify(selectedUserIds));
+    }, [selectedUserIds]);
+
+    useEffect(() => {
+        const fetchQuotations = async () => {
+            if (!auth?.token) {
+                setQuotations([]);
+                return;
+            }
+            try {
+                const res = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/my-quotations`,
+                    { headers: { Authorization: auth.token } }
+                );
+                setQuotations(res.data?.quotations || []);
+            } catch (error) {
+                console.error("Error fetching quotations:", error);
+            }
+        };
+        fetchQuotations();
+    }, [auth?.token])
 
     const getCompanyUsers = async () => {
         try {
@@ -84,14 +123,35 @@ const Cart = () => {
                 toast.error("Please select a company from the header before placing an order.");
                 return;
             }
-            const company = companyDetails?.find(
-                (c) => String(c._id) === String(selectedCompany)
-            );
-            if (company) {
-                storeCompanyShippingInfo(company, auth.user);
-            }
         }
+        const wantsQuotation = cartItems?.some((item) => item?.sendInvoice);
+        const recipients = [...new Set([...(selectedUserIds || []), ...(additionalEmails || [])])];
+        if (wantsQuotation && isCompanyEnabled && recipients.length === 0) {
+            toast.error("Select at least one user to send the quotation.");
+            return;
+        }
+        localStorage.setItem("quotationSendTo", JSON.stringify(recipients));
         navigate("/shipping");
+    };
+
+    const handleDownloadQuotation = async (quotation) => {
+        const quotationId = quotation?._id;
+        if (!quotationId) return;
+        setQuotationLoadingId(quotationId);
+        try {
+            const res = await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/my-quotations/${quotationId}/prepare-download`,
+                {},
+                { headers: { Authorization: auth.token } }
+            );
+            const downloadUrl = res.data?.downloadUrl || getQuotationDownloadUrl(quotation);
+            const source = await downloadQuotation(quotation, downloadUrl);
+            toast.success(source === "cloud" ? "Quotation downloaded." : "Quotation PDF downloaded.");
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message || "Failed to download quotation.");
+        } finally {
+            setQuotationLoadingId("");
+        }
     };
 
     // Function to close the modal
@@ -197,7 +257,7 @@ const Cart = () => {
                                 <div className="flex flex-col gap-4 sticky bottom-0 left-0 bg-white rounded-b-2xl border-t px-4 py-3">
                                     {/* Select existing users */}
                                     {isCompanyEnabled && <>
-                                        <label className="font-semibold text-sm mb-1">Send Invoice To Existing Users:</label>
+                                        <label className="font-semibold text-sm mb-1">Send Quotation To Existing Users:</label>
                                         <div className="flex flex-wrap gap-3 mb-2">
                                             {existingUsers?.map((user) => (
                                                 <label
@@ -327,6 +387,56 @@ const Cart = () => {
                             {/* <!-- place order btn --> */}
                         </div>
                         {/* <!-- cart items container --> */}
+
+                        {auth?.user && (
+                            <div className="flex flex-col mt-7 rounded-2xl shadow-lg bg-white">
+                                <span className="font-semibold text-xl px-4 sm:px-8 py-5 border-b rounded-t-2xl bg-gradient-to-r from-[#019ee3] to-[#afcb09] text-white">
+                                    Quotations ({quotations.length})
+                                </span>
+                                {quotations.length === 0 ? (
+                                    <div className="text-center text-gray-400 py-8">
+                                        No quotations yet. Select users and place an order with quotation to receive one.
+                                    </div>
+                                ) : (
+                                    <div className="divide-y">
+                                        {quotations.map((quotation) => (
+                                            <div
+                                                key={quotation._id}
+                                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-8 py-4"
+                                            >
+                                                <div className="flex flex-col gap-1">
+                                                    <p className="font-semibold text-gray-800">
+                                                        {quotation.reference || quotation.orderId?.orderReferenceNo || "Quotation"}
+                                                    </p>
+                                                    <p className="text-sm text-gray-500">
+                                                        {quotation.quotationDate || quotation.createdAt
+                                                            ? new Date(quotation.quotationDate || quotation.createdAt).toLocaleDateString()
+                                                            : ""}
+                                                        {quotation.grandTotal != null
+                                                            ? ` · ₹${Number(quotation.grandTotal).toLocaleString()}`
+                                                            : ""}
+                                                    </p>
+                                                    <p className="text-xs text-gray-500">
+                                                        Sent to: {(quotation.sendTo || [])
+                                                            .map((person) => person?.email || person)
+                                                            .filter(Boolean)
+                                                            .join(", ") || "—"}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDownloadQuotation(quotation)}
+                                                    disabled={quotationLoadingId === quotation._id}
+                                                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#019ee3] to-[#afcb09] text-white font-semibold shadow disabled:opacity-60"
+                                                >
+                                                    {quotationLoadingId === quotation._id ? "Preparing…" : "Download"}
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {/* <!-- saved for later items container --> */}
                         <div className="flex flex-col mt-7 rounded-2xl shadow-lg bg-white mb-8">

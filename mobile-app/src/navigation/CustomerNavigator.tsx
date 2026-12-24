@@ -27,6 +27,7 @@ import ReviewsScreen from '../screens/Common/ReviewsScreen';
 import AddressScreen from '../screens/Common/AddressScreen';
 import PanCardScreen from '../screens/Common/PanCardScreen';
 import LegalDocumentScreen from '../screens/Legal/LegalDocumentScreen';
+import { PublicEngagementScreens } from './EngagementNavigator';
 
 const Tab = createBottomTabNavigator();
 const Stack = createStackNavigator();
@@ -62,6 +63,7 @@ const HomeStack = () => (
         headerRight: () => <CompanyToggleHeader />,
       }}
     />
+    {PublicEngagementScreens()}
     <Stack.Screen
       name="LegalDocument"
       component={LegalDocumentScreen}

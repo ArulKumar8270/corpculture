@@ -1,6 +1,10 @@
 import mongoose from "mongoose";
 import Credit from "../models/creditModel.js";
 import Company from "../models/companyModel.js";
+import {
+    contactMatchesUser,
+    isActiveContactStatus,
+} from "./companyMemberUtil.js";
 
 export const CREDIT_CATEGORIES = ["Sales", "Service", "Rental"];
 export const DEFAULT_CREDIT_CATEGORY = "Sales";
@@ -88,30 +92,8 @@ export const computeCompanyCreditSummary = async (companyId, options = {}) => {
     };
 };
 
-const normalizePhone = (value) => String(value || "").replace(/\D/g, "");
-
-const phonesMatch = (a, b) => {
-    const left = normalizePhone(a);
-    const right = normalizePhone(b);
-    if (!left || !right) return false;
-    if (left === right) return true;
-    const minLen = Math.min(left.length, right.length, 8);
-    if (minLen < 8) return false;
-    return left.slice(-8) === right.slice(-8);
-};
-
-const emailsMatch = (a, b) => {
-    const left = String(a || "").trim().toLowerCase();
-    const right = String(b || "").trim().toLowerCase();
-    return !!left && !!right && left === right;
-};
-
-export const employeeMatchesUser = (employee, user) => {
-    if (!employee || !user) return false;
-    if (phonesMatch(employee.mobile, user.phone)) return true;
-    if (emailsMatch(employee.email, user.email)) return true;
-    return false;
-};
+export const employeeMatchesUser = (employee, user) =>
+    contactMatchesUser(employee, user);
 
 export const normalizeAllowedEmployees = (employees = []) => {
     if (!Array.isArray(employees)) return [];
@@ -148,7 +130,9 @@ export const userCanAccessCompany = async (user, companyId) => {
     const email = String(user.email || "").trim();
     if (!phone && !email) return false;
 
-    return (company.contactPersons || []).some((cp) => employeeMatchesUser(cp, user));
+    return (company.contactPersons || []).some(
+        (cp) => isActiveContactStatus(cp?.status) && employeeMatchesUser(cp, user)
+    );
 };
 
 /**

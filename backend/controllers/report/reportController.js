@@ -539,6 +539,7 @@ export const updateReport = async (req, res) => {
             contentScope,
             materialGroups, // Changed from 'materials' to 'materialGroups'
             reportLink,
+            signedReportLink,
         } = req.body;
 
         const report = await Report.findById(id);
@@ -548,9 +549,15 @@ export const updateReport = async (req, res) => {
 
         const effectiveReportType = reportType || report.reportType;
         const effectiveContentScope = contentScope !== undefined ? contentScope : report.contentScope;
-        const contentScopeError = validateContentScope(effectiveReportType, effectiveContentScope);
-        if (contentScopeError) {
-            return res.status(400).send({ success: false, message: contentScopeError });
+        const fileOnlyUpdate =
+            reportLink !== undefined || signedReportLink !== undefined
+                ? Object.keys(req.body || {}).every((key) => key === "reportLink" || key === "signedReportLink")
+                : false;
+        if (!fileOnlyUpdate) {
+            const contentScopeError = validateContentScope(effectiveReportType, effectiveContentScope);
+            if (contentScopeError) {
+                return res.status(400).send({ success: false, message: contentScopeError });
+            }
         }
 
         // Validate Company ID if provided in the update
@@ -592,6 +599,7 @@ export const updateReport = async (req, res) => {
                     : {}),
                 materialGroups: validatedMaterialGroups, // Changed from 'materials'
                 ...(reportLink !== undefined ? { reportLink } : {}),
+                ...(signedReportLink !== undefined ? { signedReportLink } : {}),
             },
             { new: true, runValidators: true } // Return the updated document and run schema validators
         )

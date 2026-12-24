@@ -3,13 +3,17 @@ import InputLabel from "@mui/material/InputLabel";
 import Select from "@mui/material/Select";
 import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import states from "../../../utils/states";
 import { toast } from "react-toastify";
 import { useCart } from "../../../context/cart";
 import { useAuth } from "../../../context/auth";
 import { useFrontHomeSettings } from "../../../context/frontHomeSettings";
-import { getCompanyShippingDefaults, getLoggedInEmployeePhone } from "../../../utils/companyShipping";
+import {
+    getCompanyBillingOption,
+    getCompanyDeliveryOptions,
+    getLoggedInEmployeePhone,
+} from "../../../utils/companyShipping";
 import { computeOrderAmountFromItems } from "../../../utils/functions";
 import axios from "axios";
 
@@ -28,6 +32,7 @@ const Shipping = () => {
     };
     const shippingInfo = parseShippingInfo();
     const storedOrderRef = localStorage.getItem("orderReferenceNo") || "";
+    const storedManualShipping = shippingInfo?.source === "manual" ? shippingInfo : null;
 
     const [cartItems] = useCart();
     const { auth, selectedCompany, companyDetails } = useAuth();
@@ -37,14 +42,14 @@ const Shipping = () => {
         localStorage.getItem("paymentMethod") === "credit"
     );
 
-    const [address, setAddress] = useState(shippingInfo?.address);
-    const [city, setCity] = useState(shippingInfo?.city);
+    const [address, setAddress] = useState(storedManualShipping?.address || "");
+    const [city, setCity] = useState(storedManualShipping?.city || "");
     const [country, setCountry] = useState("IN");
-    const [state, setState] = useState(shippingInfo?.state);
-    const [landmark, setLandmark] = useState(shippingInfo?.landmark);
-    const [pincode, setPincode] = useState(shippingInfo?.pincode);
+    const [state, setState] = useState(storedManualShipping?.state || "");
+    const [landmark, setLandmark] = useState(storedManualShipping?.landmark || "");
+    const [pincode, setPincode] = useState(storedManualShipping?.pincode || "");
     const [phoneNo, setPhoneNo] = useState(
-        getLoggedInEmployeePhone(null, auth?.user) || shippingInfo?.phoneNo
+        getLoggedInEmployeePhone(null, auth?.user) || storedManualShipping?.phoneNo || ""
     );
     const [orderReferenceNo, setOrderReferenceNo] = useState(storedOrderRef);
     const [availableCredit, setAvailableCredit] = useState(0);
@@ -59,10 +64,21 @@ const Shipping = () => {
     const [selectedOtpRecipient, setSelectedOtpRecipient] = useState("");
     const [sendingOtp, setSendingOtp] = useState(false);
     const [placingCreditOrder, setPlacingCreditOrder] = useState(false);
-    const lastAppliedCompanyRef = useRef(null);
+    const [addressMode, setAddressMode] = useState("listed");
+    const [selectedDeliveryIndex, setSelectedDeliveryIndex] = useState(0);
 
     const activeCompanyId =
         selectedCompany && selectedCompany !== "new" ? selectedCompany : null;
+    const companyList = Array.isArray(companyDetails)
+        ? companyDetails
+        : companyDetails
+          ? [companyDetails]
+          : [];
+    const activeCompany =
+        companyList.find((c) => String(c._id) === String(activeCompanyId)) || null;
+    const billingOption = getCompanyBillingOption(activeCompany);
+    const deliveryOptions = getCompanyDeliveryOptions(activeCompany);
+    const useCompanyAddressPicker = Boolean(activeCompanyId);
     const orderTotal = computeOrderAmountFromItems(cartItems, activeCompanyId);
     const canUseCompanyCredit =
         sales?.creditOptionEnabled &&
@@ -70,32 +86,15 @@ const Shipping = () => {
         (unlimitedCredit || availableCredit > 0);
     const creditCoversOrder = unlimitedCredit || availableCredit >= orderTotal;
 
-    const applyCompanyToShipping = (company) => {
-        const defaults = getCompanyShippingDefaults(company, auth?.user);
-        if (!defaults) return;
-        setAddress(defaults.address);
-        setCity(defaults.city);
-        setState(defaults.state);
-        setPincode(defaults.pincode);
-        setPhoneNo(defaults.phoneNo);
-        setLandmark(defaults.landmark || '');
-        setCountry(defaults.country || 'IN');
-        localStorage.setItem("shippingInfo", JSON.stringify(defaults));
-    };
-
     useEffect(() => {
-        if (!Array.isArray(companyDetails) || companyDetails.length === 0) return;
-        if (!selectedCompany || selectedCompany === 'new') return;
-        if (lastAppliedCompanyRef.current === selectedCompany) return;
-
-        const company = companyDetails.find(
-            (c) => String(c._id) === String(selectedCompany)
-        );
-        if (!company) return;
-
-        lastAppliedCompanyRef.current = selectedCompany;
-        applyCompanyToShipping(company);
-    }, [companyDetails, selectedCompany, auth?.user?.phone, auth?.user?.email]);
+        if (!useCompanyAddressPicker) return;
+        if (deliveryOptions.length > 0) {
+            setAddressMode("listed");
+            setSelectedDeliveryIndex(0);
+        } else {
+            setAddressMode("new");
+        }
+    }, [useCompanyAddressPicker, activeCompanyId, deliveryOptions.length]);
 
     useEffect(() => {
         const employeePhone = getLoggedInEmployeePhone(null, auth?.user);
@@ -155,10 +154,15 @@ const Shipping = () => {
                     : null;
                 if (!company?.contactPersons?.length) return [];
                 return company.contactPersons
-                    .filter((p) => p?.canReceiveCreditOtp)
+                    .filter(
+                        (p) =>
+                            p?.canReceiveCreditOtp &&
+                            (!p.status || p.status === "Active")
+                    )
                     .map((p) => ({
                         name: String(p.name || "").trim(),
                         mobile: String(p.mobile || "").replace(/\D/g, "").slice(-10),
+                        email: String(p.email || "").trim(),
                         designation: String(p.designation || "").trim(),
                     }))
                     .filter((p) => p.name && p.mobile.length === 10);
@@ -183,6 +187,7 @@ const Shipping = () => {
                     ? data.recipients.map((p) => ({
                           name: String(p.name || "").trim(),
                           mobile: String(p.mobile || "").replace(/\D/g, "").slice(-10),
+                          email: String(p.email || "").trim(),
                           designation: String(p.designation || "").trim(),
                       })).filter((p) => p.name && p.mobile.length === 10)
                     : [];
@@ -208,15 +213,55 @@ const Shipping = () => {
             toast.error("Invalid Mobile Number");
             return false;
         }
-        const data = {
-            address: address,
-            city: city,
-            country: country,
-            state: state,
-            landmark: landmark,
-            pincode: pincode,
-            phoneNo: phoneNo,
-        };
+
+        let data;
+        if (useCompanyAddressPicker && addressMode !== "new") {
+            const selectedDelivery =
+                deliveryOptions[selectedDeliveryIndex] || deliveryOptions[0];
+            if (!billingOption?.address) {
+                toast.error("Selected company billing address is missing");
+                return false;
+            }
+            if (!selectedDelivery?.address || !selectedDelivery?.pincode) {
+                toast.error("Select a delivery address");
+                return false;
+            }
+            if (!selectedDelivery.city || !selectedDelivery.state) {
+                toast.error("Selected company city/state is missing");
+                return false;
+            }
+            data = {
+                address: selectedDelivery.address,
+                city: selectedDelivery.city,
+                country: "IN",
+                state: selectedDelivery.state,
+                landmark: "",
+                pincode: selectedDelivery.pincode,
+                phoneNo: phoneNo,
+                billingAddress: billingOption.label,
+                deliveryAddress: selectedDelivery.label,
+                source: "company",
+            };
+        } else {
+            if (!address || !city || !state || !pincode) {
+                toast.error("Please fill all required address details");
+                return false;
+            }
+            data = {
+                address: address,
+                city: city,
+                country: country,
+                state: state,
+                landmark: landmark,
+                pincode: pincode,
+                phoneNo: phoneNo,
+                billingAddress: useCompanyAddressPicker
+                    ? billingOption?.label || address
+                    : address,
+                deliveryAddress: address,
+                source: useCompanyAddressPicker ? "company-new" : "manual",
+            };
+        }
         localStorage.setItem("shippingInfo", JSON.stringify(data));
         localStorage.setItem("orderReferenceNo", ref);
         localStorage.setItem("paymentMethod", payOnCredit ? "credit" : "online");
@@ -234,6 +279,14 @@ const Shipping = () => {
                     shippingInfo: JSON.parse(localStorage.getItem("shippingInfo") || "null"),
                     orderReferenceNo: (localStorage.getItem("orderReferenceNo") || "").trim(),
                     companyId: activeCompanyId || undefined,
+                    quotationSendTo: (() => {
+                        try {
+                            const stored = JSON.parse(localStorage.getItem("quotationSendTo") || "[]");
+                            return Array.isArray(stored) ? stored : [];
+                        } catch {
+                            return [];
+                        }
+                    })(),
                     frontendURL: window.location.origin,
                     customerEmail: auth?.user?.email,
                     customerPhone: phoneNo,
@@ -361,6 +414,14 @@ const Shipping = () => {
                     orderReferenceNo: ref,
                     paymentMethod: "credit",
                     companyId: activeCompanyId || undefined,
+                    quotationSendTo: (() => {
+                        try {
+                            const stored = JSON.parse(localStorage.getItem("quotationSendTo") || "[]");
+                            return Array.isArray(stored) ? stored : [];
+                        } catch {
+                            return [];
+                        }
+                    })(),
                     creditOtpToken,
                 },
                 {
@@ -370,6 +431,10 @@ const Shipping = () => {
             );
             if (data?.success && data?.order?._id) {
                 localStorage.setItem("skipOrderId", String(data.order._id));
+                localStorage.removeItem("quotationSendTo");
+                if (data?.quotationSent) {
+                    toast.success("Quotation sent to selected users.");
+                }
                 navigate("/shipping/confirm");
             } else {
                 toast.error(data?.message || "Failed to place order");
@@ -411,33 +476,220 @@ const Shipping = () => {
                                         className: "rounded-lg"
                                     }}
                                 />
-                                <TextField
-                                    value={address}
-                                    onChange={(e) => setAddress(e.target.value)}
-                                    fullWidth
-                                    label="Address"
-                                    variant="outlined"
-                                    required
-                                    InputProps={{
-                                        className: "rounded-lg"
-                                    }}
-                                />
+                                {useCompanyAddressPicker ? (
+                                    <div className="flex flex-col gap-4">
+                                        <div>
+                                            <p className="text-sm font-semibold text-gray-700 mb-2">
+                                                Billing Address
+                                            </p>
+                                            {billingOption ? (
+                                                <label className="flex items-start gap-3 rounded-lg border border-[#019ee3] bg-[#e6fbff]/60 px-3 py-3">
+                                                    <input
+                                                        type="radio"
+                                                        name="billingAddress"
+                                                        checked
+                                                        readOnly
+                                                        className="mt-1"
+                                                    />
+                                                    <span className="text-sm text-gray-800">
+                                                        {billingOption.label}
+                                                    </span>
+                                                </label>
+                                            ) : (
+                                                <p className="text-sm text-red-600">
+                                                    No billing address found for this company.
+                                                </p>
+                                            )}
+                                        </div>
 
-                                <div className="flex gap-6">
-                                    <TextField
-                                        value={pincode}
-                                        onChange={(e) =>
-                                            setPincode(e.target.value)
-                                        }
-                                        type="number"
-                                        label="Pincode"
-                                        fullWidth
-                                        variant="outlined"
-                                        required
-                                        InputProps={{
-                                            className: "rounded-lg"
-                                        }}
-                                    />
+                                        <div>
+                                            <p className="text-sm font-semibold text-gray-700 mb-2">
+                                                Delivery Address
+                                            </p>
+                                            {deliveryOptions.length ? (
+                                                <div className="flex flex-col gap-2">
+                                                    {deliveryOptions.map((option, optionIndex) => (
+                                                        <label
+                                                            key={`${option.address}-${option.pincode}-${optionIndex}`}
+                                                            className={`flex items-start gap-3 rounded-lg border px-3 py-3 cursor-pointer ${
+                                                                addressMode === "listed" &&
+                                                                selectedDeliveryIndex === optionIndex
+                                                                    ? "border-[#019ee3] bg-[#e6fbff]/60"
+                                                                    : "border-gray-200 hover:border-[#019ee3]/60"
+                                                            }`}
+                                                        >
+                                                            <input
+                                                                type="radio"
+                                                                name="deliveryAddress"
+                                                                checked={
+                                                                    addressMode === "listed" &&
+                                                                    selectedDeliveryIndex === optionIndex
+                                                                }
+                                                                onChange={() => {
+                                                                    setAddressMode("listed");
+                                                                    setSelectedDeliveryIndex(optionIndex);
+                                                                }}
+                                                                className="mt-1"
+                                                            />
+                                                            <span className="text-sm text-gray-800">
+                                                                {option.label}
+                                                            </span>
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <p className="text-sm text-gray-500">
+                                                    No delivery addresses saved for this company. Use New Address.
+                                                </p>
+                                            )}
+                                        </div>
+
+                                        <label
+                                            className={`flex items-start gap-3 rounded-lg border px-3 py-3 cursor-pointer ${
+                                                addressMode === "new"
+                                                    ? "border-[#019ee3] bg-[#e6fbff]/60"
+                                                    : "border-gray-200 hover:border-[#019ee3]/60"
+                                            }`}
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="deliveryAddress"
+                                                checked={addressMode === "new"}
+                                                onChange={() => setAddressMode("new")}
+                                                className="mt-1"
+                                            />
+                                            <span className="text-sm font-medium text-gray-800">
+                                                New Address
+                                            </span>
+                                        </label>
+                                    </div>
+                                ) : null}
+
+                                {(!useCompanyAddressPicker || addressMode === "new") && (
+                                    <>
+                                        <TextField
+                                            value={address}
+                                            onChange={(e) => setAddress(e.target.value)}
+                                            fullWidth
+                                            label="Address"
+                                            variant="outlined"
+                                            required
+                                            InputProps={{
+                                                className: "rounded-lg"
+                                            }}
+                                        />
+
+                                        <div className="flex gap-6">
+                                            <TextField
+                                                value={pincode}
+                                                onChange={(e) =>
+                                                    setPincode(e.target.value)
+                                                }
+                                                type="number"
+                                                label="Pincode"
+                                                fullWidth
+                                                variant="outlined"
+                                                required
+                                                InputProps={{
+                                                    className: "rounded-lg"
+                                                }}
+                                            />
+                                            <TextField
+                                                value={phoneNo}
+                                                onChange={(e) =>
+                                                    setPhoneNo(e.target.value)
+                                                }
+                                                type="number"
+                                                label="Phone No"
+                                                fullWidth
+                                                variant="outlined"
+                                                required
+                                                InputProps={{
+                                                    className: "rounded-lg"
+                                                }}
+                                            />
+                                        </div>
+
+                                        <div className="flex gap-6">
+                                            <TextField
+                                                value={city}
+                                                onChange={(e) =>
+                                                    setCity(e.target.value)
+                                                }
+                                                label="City"
+                                                fullWidth
+                                                variant="outlined"
+                                                required
+                                                InputProps={{
+                                                    className: "rounded-lg"
+                                                }}
+                                            />
+                                            <TextField
+                                                label="Landmark (Optional)"
+                                                value={landmark}
+                                                onChange={(e) =>
+                                                    setLandmark(e.target.value)
+                                                }
+                                                fullWidth
+                                                variant="outlined"
+                                                InputProps={{
+                                                    className: "rounded-lg"
+                                                }}
+                                            />
+                                        </div>
+
+                                        <div className="flex gap-6">
+                                            <FormControl fullWidth>
+                                                <InputLabel id="country-select">
+                                                    Country
+                                                </InputLabel>
+                                                <Select
+                                                    labelId="country-select"
+                                                    id="country-select"
+                                                    defaultValue={country}
+                                                    disabled
+                                                    label="Country"
+                                                    className="rounded-lg"
+                                                >
+                                                    <MenuItem value={"IN"}>
+                                                        India
+                                                    </MenuItem>
+                                                </Select>
+                                            </FormControl>
+
+                                            <FormControl
+                                                fullWidth
+                                                disabled={country ? false : true}
+                                            >
+                                                <InputLabel id="state-select">
+                                                    State
+                                                </InputLabel>
+                                                <Select
+                                                    labelId="state-select"
+                                                    id="state-select"
+                                                    value={state}
+                                                    label="State"
+                                                    onChange={(e) =>
+                                                        setState(e.target.value)
+                                                    }
+                                                    required
+                                                    className="rounded-lg"
+                                                >
+                                                    {states?.map((item) => (
+                                                        <MenuItem
+                                                            key={item.code}
+                                                            value={item.code}
+                                                        >
+                                                            {item.name}
+                                                        </MenuItem>
+                                                    ))}
+                                                </Select>
+                                            </FormControl>
+                                        </div>
+                                    </>
+                                )}
+
+                                {useCompanyAddressPicker && addressMode !== "new" && (
                                     <TextField
                                         value={phoneNo}
                                         onChange={(e) =>
@@ -452,85 +704,7 @@ const Shipping = () => {
                                             className: "rounded-lg"
                                         }}
                                     />
-                                </div>
-
-                                <div className="flex gap-6">
-                                    <TextField
-                                        value={city}
-                                        onChange={(e) =>
-                                            setCity(e.target.value)
-                                        }
-                                        label="City"
-                                        fullWidth
-                                        variant="outlined"
-                                        required
-                                        InputProps={{
-                                            className: "rounded-lg"
-                                        }}
-                                    />
-                                    <TextField
-                                        label="Landmark (Optional)"
-                                        value={landmark}
-                                        onChange={(e) =>
-                                            setLandmark(e.target.value)
-                                        }
-                                        fullWidth
-                                        variant="outlined"
-                                        InputProps={{
-                                            className: "rounded-lg"
-                                        }}
-                                    />
-                                </div>
-
-                                <div className="flex gap-6">
-                                    <FormControl fullWidth>
-                                        <InputLabel id="country-select">
-                                            Country
-                                        </InputLabel>
-                                        <Select
-                                            labelId="country-select"
-                                            id="country-select"
-                                            defaultValue={country}
-                                            disabled
-                                            label="Country"
-                                            // onChange={(e) => setCountry(e.target.value)}
-                                            className="rounded-lg"
-                                        >
-                                            <MenuItem value={"IN"}>
-                                                India
-                                            </MenuItem>
-                                        </Select>
-                                    </FormControl>
-
-                                    <FormControl
-                                        fullWidth
-                                        disabled={country ? false : true}
-                                    >
-                                        <InputLabel id="state-select">
-                                            State
-                                        </InputLabel>
-                                        <Select
-                                            labelId="state-select"
-                                            id="state-select"
-                                            value={state}
-                                            label="State"
-                                            onChange={(e) =>
-                                                setState(e.target.value)
-                                            }
-                                            required
-                                            className="rounded-lg"
-                                        >
-                                            {states?.map((item) => (
-                                                <MenuItem
-                                                    key={item.code}
-                                                    value={item.code}
-                                                >
-                                                    {item.name}
-                                                </MenuItem>
-                                            ))}
-                                        </Select>
-                                    </FormControl>
-                                </div>
+                                )}
 
                                 {canUseCompanyCredit && (
                                     <div className="mt-4 p-4 rounded-lg border border-[#019ee3]/30 bg-[#e6fbff]/50">
@@ -601,6 +775,7 @@ const Shipping = () => {
                                                                     <span className="font-medium">{person.name}</span>
                                                                     <span className="block text-gray-500">
                                                                         {person.mobile}
+                                                                        {person.email ? ` · ${person.email}` : ""}
                                                                         {person.designation
                                                                             ? ` · ${person.designation}`
                                                                             : ""}

@@ -11,7 +11,11 @@ export const createCategory = async (req, res) => {
         if (existingCategory) {
             return res.status(409).send({ success: false, message: 'Category already exists' });
         }
-        const newCategory = await new Category({ name, commission }).save();
+        const commissionValue = Number(commission);
+        const newCategory = await new Category({
+            name: String(name).trim(),
+            commission: Number.isFinite(commissionValue) ? commissionValue : 0,
+        }).save();
         res.status(201).send({ success: true, message: 'Category created successfully', category: newCategory });
     } catch (error) {
         console.error(error);

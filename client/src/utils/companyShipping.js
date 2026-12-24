@@ -81,9 +81,45 @@ export const listServiceDeliveryAddresses = (company) => {
     return deliveries.map(formatServiceDeliveryAddress).filter(Boolean);
 };
 
+export const getCompanyBillingOption = (company) => {
+    if (!company) return null;
+    const address = String(company.billingAddress || '').trim();
+    if (!address) return null;
+    return {
+        type: 'billing',
+        address,
+        city: String(company.city || '').trim(),
+        state: resolveStateCode(company.state),
+        pincode: String(company.pincode || '').trim(),
+        label: [address, company.city, company.state, company.pincode].filter(Boolean).join(', '),
+    };
+};
+
+export const getCompanyDeliveryOptions = (company) => {
+    const deliveries = Array.isArray(company?.serviceDeliveryAddresses)
+        ? company.serviceDeliveryAddresses
+        : [];
+    return deliveries
+        .map((addr, index) => {
+            const address = String(addr?.address || '').trim();
+            const pincode = String(addr?.pincode || '').trim();
+            if (!address) return null;
+            return {
+                type: 'delivery',
+                index,
+                address,
+                pincode,
+                city: String(company.city || '').trim(),
+                state: resolveStateCode(company.state),
+                label: formatServiceDeliveryAddress(addr),
+            };
+        })
+        .filter(Boolean);
+};
+
 export const storeCompanyShippingInfo = (company, user = '') => {
     const defaults = getCompanyShippingDefaults(company, user);
     if (!defaults?.address) return false;
-    localStorage.setItem('shippingInfo', JSON.stringify(defaults));
+    localStorage.setItem('shippingInfo', JSON.stringify({ ...defaults, source: 'company' }));
     return true;
 };

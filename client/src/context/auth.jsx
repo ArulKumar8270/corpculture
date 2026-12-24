@@ -46,7 +46,7 @@ const AuthProvider = ({ children }) => {
         if (!auth?.user || !auth?.token) return;
 
         // Fetch company details if company is enabled OR if there's a selected company
-        if (!isCompanyEnabled && !selectedCompany) return;
+        if (!isCompanyEnabled && !selectedCompany && !refetch) return;
 
         try {
             let response;
@@ -72,7 +72,7 @@ const AuthProvider = ({ children }) => {
             console.error("Error fetching company details:", error);
             setCompanyDetails(null);
         }
-    }, [auth?.user, auth?.token, isCompanyEnabled, selectedCompany]);
+    }, [auth?.user, auth?.token, isCompanyEnabled, selectedCompany, refetch]);
 
     // Fetch company details when auth is loaded and company is enabled
     useEffect(() => {
@@ -155,7 +155,7 @@ const AuthProvider = ({ children }) => {
 
     return (
         <AuthContext.Provider
-            value={{ auth, setAuth, LogOut, isAdmin, isContextLoading, isCompanyEnabled, setIsCompanyEnabled, companyDetails, setRefetch, refetch, setSelectedCompany, selectedCompany, userPermissions }}
+            value={{ auth, setAuth, LogOut, isAdmin, isContextLoading, isCompanyEnabled, setIsCompanyEnabled, companyDetails, setRefetch, refetch, setSelectedCompany, selectedCompany, userPermissions, loadingPermissions }}
         >
             {children}
         </AuthContext.Provider>

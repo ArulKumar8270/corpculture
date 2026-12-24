@@ -14,11 +14,15 @@ import {
   recordCreditUsed,
 } from "../../utils/companyCreditUtil.js";
 import { consumeCreditCheckoutOtp } from "../credit/creditOtpController.js";
+import {
+  createQuotationForPlacedOrder,
+  normalizeEmails,
+} from "../../utils/orderQuotationUtil.js";
 
 // Create order without online payment (COD/manual)
 const createOrderWithoutPayment = async (req, res) => {
   try {
-    const { orderItems, shippingInfo, orderReferenceNo, paymentMethod, companyId, creditOtpToken } = req.body;
+    const { orderItems, shippingInfo, orderReferenceNo, paymentMethod, companyId, creditOtpToken, quotationSendTo } = req.body;
 
     if (!Array.isArray(orderItems) || orderItems.length === 0) {
       return res.status(400).send({
@@ -144,6 +148,7 @@ const createOrderWithoutPayment = async (req, res) => {
       paymentMethod: isCreditPayment ? "credit" : "cash",
       paymentStatus: isCreditPayment ? "Paid" : "Unpaid",
       ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
+      quotationSendTo: normalizeEmails(quotationSendTo),
     };
 
     const order = new orderModel(combinedOrder);
@@ -160,6 +165,7 @@ const createOrderWithoutPayment = async (req, res) => {
     }
 
     await tryAutoAssignNewOrder(order);
+    const quotationResult = await createQuotationForPlacedOrder(order);
 
     // Reduce stock
     for (const item of validatedItems) {
@@ -176,6 +182,8 @@ const createOrderWithoutPayment = async (req, res) => {
       success: true,
       message: "Order created (payment skipped)",
       order,
+      quotation: quotationResult?.quotation || null,
+      quotationSent: Boolean(quotationResult?.sent),
     });
   } catch (error) {
     console.error("Error creating order without payment:", error);

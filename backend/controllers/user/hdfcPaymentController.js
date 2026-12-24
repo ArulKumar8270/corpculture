@@ -9,6 +9,10 @@ import {
 } from "../../utils/validateOrderItems.js";
 import { isAllowedFrontendOrigin } from "../../utils/allowedOrigins.js";
 import {
+    createQuotationForPlacedOrder,
+    normalizeEmails,
+} from "../../utils/orderQuotationUtil.js";
+import {
     createHdfcSession,
     getHdfcConfig,
     getHdfcOrderDualInquiry,
@@ -142,7 +146,7 @@ export const initiateHdfcPayment = async (req, res) => {
             return res.status(400).send({ success: false, message: error });
         }
 
-        const { orderItems, shippingInfo, orderReferenceNo, companyId, frontendURL } = req.body;
+        const { orderItems, shippingInfo, orderReferenceNo, companyId, frontendURL, quotationSendTo } = req.body;
         const priced = await validateAndPriceOrderItems(orderItems, companyId);
         if (priced.error) {
             return res.status(400).send({ success: false, message: priced.error });
@@ -225,6 +229,7 @@ export const initiateHdfcPayment = async (req, res) => {
                 companyId && mongoose.Types.ObjectId.isValid(companyId)
                     ? companyId
                     : undefined,
+            quotationSendTo: normalizeEmails(quotationSendTo),
             amount,
             status: "pending",
             hdfcStatus: hdfcSession?.status || "NEW",
@@ -296,6 +301,7 @@ const fulfillPaidSession = async (session, hdfcOrder) => {
                 existing.paymentId = hdfcOrder?.id || session.hdfcOrderId;
                 await existing.save();
             }
+            await createQuotationForPlacedOrder(existing);
             return existing;
         }
     }
@@ -312,6 +318,7 @@ const fulfillPaidSession = async (session, hdfcOrder) => {
         session.failureReason = "";
         session.lastGatewayResponse = snapshotGateway(hdfcOrder);
         await session.save();
+        await createQuotationForPlacedOrder(existingByHdfc);
         return existingByHdfc;
     }
 
@@ -326,9 +333,11 @@ const fulfillPaidSession = async (session, hdfcOrder) => {
         paymentMethod: "online",
         paymentStatus: "Paid",
         ...(session.companyId ? { companyId: session.companyId } : {}),
+        quotationSendTo: normalizeEmails(session.quotationSendTo),
     });
 
     await tryAutoAssignNewOrder(order);
+    await createQuotationForPlacedOrder(order);
     await reduceStock(session.orderItems);
 
     session.status = "paid";

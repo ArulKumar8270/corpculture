@@ -2,6 +2,18 @@ import jwt from "jsonwebtoken";
 import asyncHandler from "express-async-handler";
 import UserModel from "../models/userModel.js";
 
+const optionalSignIn = asyncHandler(async (req, res, next) => {
+    try {
+        const token = req.headers.authorization;
+        if (!token) return next();
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        req.user = await UserModel.findById(decoded._id);
+        next();
+    } catch (error) {
+        next();
+    }
+});
+
 const requireSignIn = asyncHandler(async (req, res, next) => {
     try {
         const token = req.headers.authorization;
@@ -82,7 +94,7 @@ const isAdminOrEmployee = asyncHandler(async (req, res, next) => {
     }
 });
 
-export { requireSignIn, isAdmin, isAdminOrEmployee };
+export { requireSignIn, optionalSignIn, isAdmin, isAdminOrEmployee };
 // import JWT from "jsonwebtoken";
 // import userModel from "../models/userModel.js";
 // import asyncHandler from "express-async-handler";

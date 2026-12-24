@@ -102,6 +102,9 @@ const LINE_HEADERS = [
     'Tax Code Name',
     'Tax Rate %',
     'Total Taxable Value',
+    'Invoice Value',
+    'Paid Amount',
+    'Balance Amount',
 ];
 
 const DOC_HEADERS = [
@@ -128,6 +131,9 @@ const DOC_HEADERS = [
     'GSTIN of Recipient',
     'Customer Contact No',
     'Customer Remarks',
+    'Invoice Value',
+    'Paid Amount',
+    'Balance Amount',
 ];
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -254,6 +260,16 @@ function buildLineDetailRows(invoices) {
                 taxCodeName: taxCodeName(pct),
                 taxRatePct: pct || '',
                 totalTaxableValue: round2(taxable),
+                invoiceValue: round2(Number(inv?.grandTotal) || 0),
+                paidAmount: round2(inv?.paymentAmount),
+                balanceAmount: round2(
+                    Math.max(
+                        0,
+                        (Number(inv?.grandTotal) || 0) -
+                            (Number(inv?.paymentAmount) || 0) -
+                            (Number(inv?.tdsAmount) || 0)
+                    )
+                ),
                 _status: inv?.status || '',
             });
         }
@@ -295,6 +311,9 @@ function buildDocumentRows(invoices) {
             gstinOfRecipient: inv?.companyId?.gstNo || '',
             customerContactNo: customerContact(inv),
             customerRemarks: inv?.description || '',
+            invoiceValue: round2(grand),
+            paidAmount: round2(inv?.paymentAmount),
+            balanceAmount: round2(Math.max(0, grand - (Number(inv?.paymentAmount) || 0) - (Number(inv?.tdsAmount) || 0))),
             _status: inv?.status || '',
             _invoiceNumber: inv?.invoiceNumber || '',
             _company: customerName(inv),
@@ -339,6 +358,9 @@ function lineRowToArray(row) {
         row.taxCodeName,
         row.taxRatePct,
         row.totalTaxableValue,
+        row.invoiceValue,
+        row.paidAmount,
+        row.balanceAmount,
     ];
 }
 
@@ -367,6 +389,9 @@ function docRowToArray(row) {
         row.gstinOfRecipient,
         row.customerContactNo,
         row.customerRemarks,
+        row.invoiceValue,
+        row.paidAmount,
+        row.balanceAmount,
     ];
 }
 

@@ -14,62 +14,16 @@ import {
     getStoredOrderProductBaseUnit,
     getStoredOrderProductLineTotal,
 } from "../../utils/functions";
+import { downloadQuotation } from "../../utils/quotationDownload";
+import {
+    downloadCloudPdf,
+    getOrderInvoicePdfUrl,
+} from "../../utils/cloudPdfDownload";
 
 const INVOICE_WEBHOOK_URL =
     "https://n8n.nicknameinfo.net/webhook/cbb63555-0bcc-4a74-bdde-36a995ac303a";
 
-/** Public R2 URL for order PDF: {base}/{orderId}.pdf — set VITE_ORDER_INVOICE_R2_BASE in .env */
-const getOrderInvoicePdfUrl = (orderId) => {
-    const base = (
-        import.meta.env.VITE_ORDER_INVOICE_R2_BASE ||
-        "https://pub-d7041e72c8d44c0b8c69743a057d0b36.r2.dev"
-    ).replace(/\/$/, "");
-    const id = String(orderId || "").trim();
-    return `${base}/${encodeURIComponent(id)}.pdf`;
-};
-
-/** HEAD: PDF already on R2 (some buckets may not support HEAD — returns false → webhook runs) */
-const invoicePdfExistsOnR2 = async (pdfUrl) => {
-    try {
-        const r = await axios.head(pdfUrl, {
-            timeout: 20000,
-            validateStatus: (s) => s === 200,
-        });
-        return r.status === 200;
-    } catch {
-        return false;
-    }
-};
-
-/**
- * Download PDF via GET blob. If CORS blocks the admin site, opens the URL in a new tab instead.
- * @returns {Promise<boolean>} true if file was saved via blob download
- */
-const downloadPdfFromPublicUrl = async (pdfUrl, filename) => {
-    try {
-        const response = await axios.get(pdfUrl, {
-            responseType: "blob",
-            timeout: 120000,
-        });
-        const blob = new Blob([response.data], {
-            type: response.headers["content-type"] || "application/pdf",
-        });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = filename || "invoice.pdf";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        return true;
-    } catch {
-        window.open(pdfUrl, "_blank", "noopener,noreferrer");
-        return false;
-    }
-};
-
-/** After webhook uploads, wait until R2 serves the PDF then download */
+/** After webhook uploads, wait until cloud serves the n8n PDF then download */
 const waitForR2InvoiceAndDownload = async (orderId, maxAttempts = 12, delayMs = 1500) => {
     const pdfUrl = getOrderInvoicePdfUrl(orderId);
     const filename = `invoice-${orderId}.pdf`;
@@ -77,10 +31,14 @@ const waitForR2InvoiceAndDownload = async (orderId, maxAttempts = 12, delayMs = 
         if (attempt > 0) {
             await new Promise((r) => setTimeout(r, delayMs));
         }
-        const exists = await invoicePdfExistsOnR2(pdfUrl);
-        if (exists) {
-            await downloadPdfFromPublicUrl(pdfUrl, filename);
-            return true;
+        try {
+            const head = await fetch(pdfUrl, { method: "HEAD" });
+            if (head.ok) {
+                await downloadCloudPdf(pdfUrl, filename);
+                return true;
+            }
+        } catch {
+            // keep waiting for the n8n upload
         }
     }
     return false;
@@ -157,6 +115,7 @@ const AdminOrders = () => {
     const isOrderAssigned = (order) => !!(order?.employeeId?._id || order?.employeeId);
 
     const isEmployee = Number(auth?.user?.role) === 3;
+    const canUseSalesDocActions = isEmployee || hasPermission("salesOrders");
     const myEmployeeId = useMemo(() => {
         if (!isEmployee) return "";
         const myUserId = String(auth?.user?._id || "");
@@ -393,6 +352,43 @@ const AdminOrders = () => {
      * 1) If PDF already on R2 → download directly.
      * 2) Else → POST webhook to generate + upload to R2, then poll R2 and download when ready.
      */
+    const handleSendQuotation = async (order) => {
+        const key = `${order._id}-quotation-send`;
+        setInvoiceLoadingKey(key);
+        try {
+            const res = await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/order/${order._id}/quotation`,
+                { sendTo: order.quotationSendTo || [] },
+                { headers: { Authorization: auth?.token } }
+            );
+            toast.success(res.data?.message || "Quotation sent.");
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to send quotation.");
+        } finally {
+            setInvoiceLoadingKey(null);
+        }
+    };
+
+    const handleDownloadQuotation = async (order) => {
+        const key = `${order._id}-quotation-download`;
+        setInvoiceLoadingKey(key);
+        try {
+            const res = await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/order/${order._id}/quotation/download`,
+                {},
+                { headers: { Authorization: auth?.token } }
+            );
+            const downloadUrl = res.data?.downloadUrl;
+            const quotation = res.data?.quotation || { _id: res.data?.quotationId, reference: order.orderReferenceNo };
+            const source = await downloadQuotation(quotation, downloadUrl);
+            toast.success(source === "cloud" ? "Quotation downloaded." : "Quotation PDF downloaded.");
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to download quotation.");
+        } finally {
+            setInvoiceLoadingKey(null);
+        }
+    };
+
     const handleDownloadInvoice = async (order) => {
         const key = `${order._id}-download`;
         const pdfUrl = getOrderInvoicePdfUrl(order._id);
@@ -400,9 +396,11 @@ const AdminOrders = () => {
 
         setInvoiceLoadingKey(key);
         try {
-            const alreadyThere = await invoicePdfExistsOnR2(pdfUrl);
+            const alreadyThere = await fetch(pdfUrl, { method: "HEAD" })
+                .then((res) => res.ok)
+                .catch(() => false);
             if (alreadyThere) {
-                const saved = await downloadPdfFromPublicUrl(pdfUrl, filename);
+                const saved = await downloadCloudPdf(pdfUrl, filename);
                 toast.success(
                     saved ? "Invoice downloaded from cloud." : "Opened invoice in a new tab (CORS)."
                 );
@@ -651,18 +649,18 @@ const AdminOrders = () => {
         <>
             <SeoData title="Admin Orders | Flipkart" />
 
-            <main className="w-full px-4 sm:px-10 py-4 ">
+            <main className="w-full min-w-0 px-0 sm:px-2 py-2">
                 {/* <!-- row --> */}
                 {/* <!-- orders column --> */}
-                <div className="flex gap-3.5 w-full ">
+                <div className="flex gap-3.5 w-full min-w-0">
                     {loading ? (
                         <Spinner />
                     ) : (
-                        <div className="flex flex-col gap-3 w-full pb-5 overflow-hidden">
+                        <div className="flex flex-col gap-3 w-full min-w-0 pb-5">
                             {/* <!-- searchbar and filters --> */}
                             <div className="flex flex-col gap-4 mb-4">
                                 <form
-                                    className="flex items-center justify-between mx-auto w-full sm:w-10/12 bg-white border border-[#019ee3] rounded-2xl shadow hover:shadow-lg transition"
+                                    className="flex items-center justify-between w-full min-w-0 bg-white border border-[#019ee3] rounded-2xl shadow hover:shadow-lg transition"
                                     onSubmit={(e) => {
                                         e.preventDefault();
                                         handleApplyFilters();
@@ -674,11 +672,11 @@ const AdminOrders = () => {
                                         type="search"
                                         name="search"
                                         placeholder="Search orders by customer, address, order reference..."
-                                        className="p-3 text-sm outline-none flex-1 rounded-l-2xl bg-[#f7fafd]"
+                                        className="p-3 text-sm outline-none flex-1 min-w-0 rounded-l-2xl bg-[#f7fafd]"
                                     />
                                     <button
                                         type="submit"
-                                        className="h-full text-sm px-4 py-3 text-white bg-gradient-to-r from-[#019ee3] to-[#afcb09] rounded-r-2xl flex items-center gap-2 font-semibold hover:from-[#afcb09] hover:to-[#019ee3] transition"
+                                        className="h-full shrink-0 text-sm px-4 py-3 text-white bg-gradient-to-r from-[#019ee3] to-[#afcb09] rounded-r-2xl flex items-center gap-2 font-semibold hover:from-[#afcb09] hover:to-[#019ee3] transition"
                                     >
                                         <SearchIcon sx={{ fontSize: "20px" }} />
                                         <span className="text-xs sm:text-sm">Search</span>
@@ -686,7 +684,7 @@ const AdminOrders = () => {
                                 </form> 
                                 
                                 {/* Advanced Filters */}
-                                <div className="bg-white border border-[#019ee3] rounded-2xl shadow p-4">
+                                <div className="bg-white border border-[#019ee3] rounded-2xl shadow p-4 min-w-0">
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
                                         <div>
                                             <label className="block text-sm font-medium text-gray-700 mb-1">From Date</label>
@@ -767,7 +765,7 @@ const AdminOrders = () => {
 
                             {/* OVERALL PRODUCTS — Excel export (respects current filters) */}
                             {hasPermission("salesOrders") ? (
-                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 bg-gradient-to-r from-[#e6fbff] to-[#f0fff4] border border-[#019ee3] rounded-2xl shadow">
+                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 min-w-0 bg-gradient-to-r from-[#e6fbff] to-[#f0fff4] border border-[#019ee3] rounded-2xl shadow">
                                     <div>
                                         <h3 className="text-base font-bold text-gray-800">
                                             OVERALL PRODUCTS
@@ -796,7 +794,7 @@ const AdminOrders = () => {
                             ) : null}
 
                             {/* Assignment Controls */}
-                            {hasPermission("salesOrders") ? <div className="flex flex-col sm:flex-row items-center gap-4 mb-4 p-4 bg-white rounded-xl shadow justify-between">
+                            {hasPermission("salesOrders") ? <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-4 mb-4 p-4 min-w-0 bg-white rounded-xl shadow justify-between">
                                 <div className="flex flex-col gap-1">
                                     <span className="font-semibold text-gray-700">Assign Selected Orders</span>
                                     <span className="text-xs text-gray-500">
@@ -859,53 +857,151 @@ const AdminOrders = () => {
 
                             {/* Orders Table */}
                             {orders?.length > 0 && (
-                                <div className="overflow-x-auto bg-white rounded-xl shadow p-4">
-                                    <table className="min-w-full text-sm">
-                                        <thead>
-                                            <tr className="bg-gradient-to-r from-[#019ee3] to-[#afcb09] text-white">
-                                                {hasPermission("salesOrders") ? <th className="py-2 px-3 text-left">
-                                                    {/* Select All Checkbox (Optional) */}
-                                                    {/* <input
-                                                        type="checkbox"
-                                                        className="form-checkbox h-4 w-4 text-blue-600"
-                                                        checked={selectedOrderIds.length === filteredOrders.length && filteredOrders.length > 0}
-                                                        onChange={() => {
-                                                            if (selectedOrderIds.length === filteredOrders.length) {
-                                                                setSelectedOrderIds([]); // Deselect all
-                                                            } else {
-                                                                setSelectedOrderIds(filteredOrders.map(order => order._id)); // Select all
-                                                            }
-                                                        }}
-                                                    /> */}
-                                                </th> : null}
-                                                <th className="py-2 px-3 text-left">Serial Number</th>
-                                                <th className="py-2 px-3 text-left">Status</th>
-                                                <th className="py-2 px-3 text-left">Assigned Users</th>
-                                                <th className="py-2 px-3 text-left">Amount</th>
-                                                <th className="py-2 px-3 text-left">Pincode</th>
-                                                <th className="py-2 px-3 text-left">Products</th>
-                                                <th className="py-2 px-3 text-left">Order Date</th>
-                                                {hasPermission("salesOrders") ? (
-                                                    <th className="py-2 px-3 text-left whitespace-nowrap">Actions</th>
-                                                ) : null}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {orders?.map((order, index) => (
-                                                <tr key={order._id} className="border-b last:border-b-0 hover:bg-gray-50">
-                                                    {hasPermission("salesOrders") ? <td className="py-2 px-3">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="form-checkbox h-4 w-4 text-blue-600"
-                                                            checked={selectedOrderIds.includes(order._id)}
-                                                            onChange={() => handleOrderSelect(order._id)}
-                                                        />
-                                                    </td> : null}
-                                                    <td className="py-2 px-3">
-                                                        {page * rowsPerPage + index + 1}
-                                                    </td>
-                                                    <td className="py-2 px-3">{order.orderStatus}</td>
-                                                    <td className="py-2 px-3">
+                                <div className="w-full min-w-0 bg-white rounded-xl shadow p-3 sm:p-4">
+                                    <div className="hidden xl:block w-full min-w-0 overflow-x-auto">
+                                        <table className="w-full text-sm">
+                                            <thead>
+                                                <tr className="bg-gradient-to-r from-[#019ee3] to-[#afcb09] text-white">
+                                                    {hasPermission("salesOrders") ? <th className="py-2 px-2 text-left whitespace-nowrap">
+                                                        {/* Select All Checkbox (Optional) */}
+                                                    </th> : null}
+                                                    <th className="py-2 px-2 text-left whitespace-nowrap">Serial Number</th>
+                                                    <th className="py-2 px-2 text-left whitespace-nowrap">Status</th>
+                                                    <th className="py-2 px-2 text-left whitespace-nowrap">Assigned Users</th>
+                                                    <th className="py-2 px-2 text-left whitespace-nowrap">Amount</th>
+                                                    <th className="py-2 px-2 text-left whitespace-nowrap">Pincode</th>
+                                                    <th className="py-2 px-2 text-left whitespace-nowrap">Products</th>
+                                                    <th className="py-2 px-2 text-left whitespace-nowrap">Order Date</th>
+                                                    {canUseSalesDocActions ? (
+                                                        <th className="py-2 px-2 text-left whitespace-nowrap">Actions</th>
+                                                    ) : null}
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {orders?.map((order, index) => (
+                                                    <tr key={order._id} className="border-b last:border-b-0 hover:bg-gray-50">
+                                                        {hasPermission("salesOrders") ? <td className="py-2 px-2">
+                                                            <input
+                                                                type="checkbox"
+                                                                className="form-checkbox h-4 w-4 text-blue-600"
+                                                                checked={selectedOrderIds.includes(order._id)}
+                                                                onChange={() => handleOrderSelect(order._id)}
+                                                            />
+                                                        </td> : null}
+                                                        <td className="py-2 px-2">
+                                                            {page * rowsPerPage + index + 1}
+                                                        </td>
+                                                        <td className="py-2 px-2 whitespace-nowrap">{order.orderStatus}</td>
+                                                        <td className="py-2 px-2">
+                                                            {isOrderAssigned(order) ? (
+                                                                <Link
+                                                                    to={`../employee_details/${order.employeeId?._id || order.employeeId}`}
+                                                                    className="text-blue-600 hover:underline"
+                                                                >
+                                                                    {order.employeeId?.name || "Assigned"}
+                                                                </Link>
+                                                            ) : (
+                                                                <span className="text-amber-600 text-xs">
+                                                                    Unassigned
+                                                                    {getSuggestedEmployee(order)
+                                                                        ? ` → ${getSuggestedEmployee(order).name}`
+                                                                        : " (no match)"}
+                                                                </span>
+                                                            )}
+                                                        </td>
+                                                        <td className="py-2 px-2 whitespace-nowrap">
+                                                            <Link to={`../order_details/${order._id}`} className="text-blue-600 hover:underline">
+                                                                ₹ {order.amount || '0'}
+                                                            </Link>
+                                                        </td>
+                                                        <td className="py-2 px-2 whitespace-nowrap">
+                                                            {order.shippingInfo?.pincode || '-'}
+                                                        </td>
+                                                        <td className="py-2 px-2 whitespace-nowrap">
+                                                            {order.products?.length > 0 ? (
+                                                                <span className="text-gray-600">{order.products.length} items</span>
+                                                            ) : (
+                                                                '-'
+                                                            )}
+                                                        </td>
+                                                        <td className="py-2 px-2 whitespace-nowrap">{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '-'}</td>
+                                                        {canUseSalesDocActions ? (
+                                                            <td className="py-2 px-2 align-top w-[240px]">
+                                                                <div className="grid grid-cols-2 gap-1.5">
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={invoiceLoadingKey === `${order._id}-send` || invoiceLoadingKey === `${order._id}-download`}
+                                                                        onClick={() => handleDownloadInvoice(order)}
+                                                                        className="px-2 py-1.5 text-xs font-semibold rounded-md border border-[#afcb09] text-gray-800 bg-[#f7fafd] hover:bg-[#e6fbff] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                                                                    >
+                                                                        {invoiceLoadingKey === `${order._id}-download` ? "Downloading…" : "Download invoice"}
+                                                                    </button>
+                                                                    <Link
+                                                                        to={`../addSalesInvoice?invoiceType=invoice&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
+                                                                        className="px-2 py-1.5 text-xs font-semibold rounded-md bg-[#019ee3] text-white hover:opacity-90 text-center whitespace-nowrap"
+                                                                    >
+                                                                        Create Invoice
+                                                                    </Link>
+                                                                    <Link
+                                                                        to={`../addSalesInvoice?invoiceType=quotation&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
+                                                                        className="px-2 py-1.5 text-xs font-semibold rounded-md border border-[#019ee3] text-[#019ee3] bg-white hover:bg-[#e6fbff] text-center whitespace-nowrap"
+                                                                    >
+                                                                        Create Quotation
+                                                                    </Link>
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={Boolean(invoiceLoadingKey)}
+                                                                        onClick={() => handleSendQuotation(order)}
+                                                                        className="px-2 py-1.5 text-xs font-semibold rounded-md bg-[#019ee3] text-white hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                                                                    >
+                                                                        {invoiceLoadingKey === `${order._id}-quotation-send` ? "Sending…" : "Send Quotation"}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={Boolean(invoiceLoadingKey)}
+                                                                        onClick={() => handleDownloadQuotation(order)}
+                                                                        className="px-2 py-1.5 text-xs font-semibold rounded-md border border-[#afcb09] text-gray-800 bg-[#f7fafd] hover:bg-[#e6fbff] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap col-span-2"
+                                                                    >
+                                                                        {invoiceLoadingKey === `${order._id}-quotation-download` ? "Downloading…" : "Download Quotation"}
+                                                                    </button>
+                                                                </div>
+                                                            </td>
+                                                        ) : null}
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    <div className="xl:hidden flex flex-col gap-3">
+                                        {orders?.map((order, index) => (
+                                            <div key={order._id} className="border border-gray-200 rounded-xl p-3">
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        {hasPermission("salesOrders") ? (
+                                                            <input
+                                                                type="checkbox"
+                                                                className="form-checkbox h-4 w-4 text-blue-600 shrink-0"
+                                                                checked={selectedOrderIds.includes(order._id)}
+                                                                onChange={() => handleOrderSelect(order._id)}
+                                                            />
+                                                        ) : null}
+                                                        <div>
+                                                            <p className="font-semibold text-gray-800">
+                                                                Order #{page * rowsPerPage + index + 1}
+                                                            </p>
+                                                            <p className="text-xs text-gray-500">
+                                                                {order.createdAt ? new Date(order.createdAt).toLocaleDateString() : "-"}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <span className="text-xs font-semibold px-2 py-1 rounded-full bg-[#e6fbff] text-[#019ee3] shrink-0">
+                                                        {order.orderStatus}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                                                    <div>
+                                                        <p className="text-xs text-gray-500">Assigned</p>
                                                         {isOrderAssigned(order) ? (
                                                             <Link
                                                                 to={`../employee_details/${order.employeeId?._id || order.employeeId}`}
@@ -921,70 +1017,67 @@ const AdminOrders = () => {
                                                                     : " (no match)"}
                                                             </span>
                                                         )}
-                                                    </td>
-                                                    <td className="py-2 px-3">
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-xs text-gray-500">Amount</p>
                                                         <Link to={`../order_details/${order._id}`} className="text-blue-600 hover:underline">
-                                                            ₹ {order.amount || '0'}
+                                                            ₹ {order.amount || "0"}
                                                         </Link>
-                                                    </td>
-                                                    <td className="py-2 px-3">
-                                                        {order.shippingInfo?.pincode || '-'}
-                                                    </td>
-                                                    <td className="py-2 px-3">
-                                                        {/* Display product count or list */}
-                                                        {order.products?.length > 0 ? (
-                                                            <span className="text-gray-600">{order.products.length} items</span>
-                                                            // Or list product names:
-                                                            // <div className="flex flex-col">
-                                                            //     {order.products.map(product => (
-                                                            //         <span key={product._id} className="text-xs">{product.name}</span>
-                                                            //     ))}
-                                                            // </div>
-                                                        ) : (
-                                                            '-'
-                                                        )}
-                                                    </td>
-                                                    <td className="py-2 px-3">{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '-'}</td>
-                                                    {hasPermission("salesOrders") ? (
-                                                        <td className="py-2 px-3 align-top">
-                                                            <div className="flex flex-col sm:flex-row gap-1.5">
-                                                                {/* <button
-                                                                    type="button"
-                                                                    disabled={invoiceLoadingKey === `${order._id}-send` || invoiceLoadingKey === `${order._id}-download`}
-                                                                    onClick={() => handleSendInvoice(order)}
-                                                                    className="px-2 py-1 text-xs font-semibold rounded-md bg-[#019ee3] text-white hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                                                                >
-                                                                    {invoiceLoadingKey === `${order._id}-send` ? "Sending…" : "Send invoice"}
-                                                                </button> */}
-                                                                <button
-                                                                    type="button"
-                                                                    disabled={invoiceLoadingKey === `${order._id}-send` || invoiceLoadingKey === `${order._id}-download`}
-                                                                    onClick={() => handleDownloadInvoice(order)}
-                                                                    className="px-2 py-1 text-xs font-semibold rounded-md border border-[#afcb09] text-gray-800 bg-[#f7fafd] hover:bg-[#e6fbff] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                                                                >
-                                                                    {invoiceLoadingKey === `${order._id}-download` ? "Downloading…" : "Download invoice"}
-                                                                </button>
-                                                                <Link
-                                                                    to={`../addSalesInvoice?invoiceType=invoice&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
-                                                                    className="px-2 py-1 text-xs font-semibold rounded-md bg-[#019ee3] text-white hover:opacity-90 text-center whitespace-nowrap"
-                                                                >
-                                                                    Create Invoice
-                                                                </Link>
-                                                                <Link
-                                                                    to={`../addSalesInvoice?invoiceType=quotation&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
-                                                                    className="px-2 py-1 text-xs font-semibold rounded-md border border-[#019ee3] text-[#019ee3] bg-white hover:bg-[#e6fbff] text-center whitespace-nowrap"
-                                                                >
-                                                                    Create Quotation
-                                                                </Link>
-                                                            </div>
-                                                        </td>
-                                                    ) : null}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                    {/* Pagination */}
-                                    <div className="mt-4">
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-xs text-gray-500">Pincode</p>
+                                                        <p>{order.shippingInfo?.pincode || "-"}</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-xs text-gray-500">Products</p>
+                                                        <p>{order.products?.length > 0 ? `${order.products.length} items` : "-"}</p>
+                                                    </div>
+                                                </div>
+                                                {canUseSalesDocActions ? (
+                                                    <div className="mt-3 grid grid-cols-2 gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            disabled={invoiceLoadingKey === `${order._id}-send` || invoiceLoadingKey === `${order._id}-download`}
+                                                            onClick={() => handleDownloadInvoice(order)}
+                                                            className="px-2 py-1.5 text-xs font-semibold rounded-md border border-[#afcb09] text-gray-800 bg-[#f7fafd] hover:bg-[#e6fbff] disabled:opacity-50 disabled:cursor-not-allowed"
+                                                        >
+                                                            {invoiceLoadingKey === `${order._id}-download` ? "Downloading…" : "Download invoice"}
+                                                        </button>
+                                                        <Link
+                                                            to={`../addSalesInvoice?invoiceType=invoice&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
+                                                            className="px-2 py-1.5 text-xs font-semibold rounded-md bg-[#019ee3] text-white hover:opacity-90 text-center"
+                                                        >
+                                                            Create Invoice
+                                                        </Link>
+                                                        <Link
+                                                            to={`../addSalesInvoice?invoiceType=quotation&orderId=${order._id}${order.companyId?._id || order.companyId ? `&companyId=${order.companyId?._id || order.companyId}` : ""}`}
+                                                            className="px-2 py-1.5 text-xs font-semibold rounded-md border border-[#019ee3] text-[#019ee3] bg-white hover:bg-[#e6fbff] text-center"
+                                                        >
+                                                            Create Quotation
+                                                        </Link>
+                                                        <button
+                                                            type="button"
+                                                            disabled={Boolean(invoiceLoadingKey)}
+                                                            onClick={() => handleSendQuotation(order)}
+                                                            className="px-2 py-1.5 text-xs font-semibold rounded-md bg-[#019ee3] text-white hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                        >
+                                                            {invoiceLoadingKey === `${order._id}-quotation-send` ? "Sending…" : "Send Quotation"}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={Boolean(invoiceLoadingKey)}
+                                                            onClick={() => handleDownloadQuotation(order)}
+                                                            className="px-2 py-1.5 text-xs font-semibold rounded-md border border-[#afcb09] text-gray-800 bg-[#f7fafd] hover:bg-[#e6fbff] disabled:opacity-50 disabled:cursor-not-allowed col-span-2"
+                                                        >
+                                                            {invoiceLoadingKey === `${order._id}-quotation-download` ? "Downloading…" : "Download Quotation"}
+                                                        </button>
+                                                    </div>
+                                                ) : null}
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="mt-4 overflow-x-auto">
                                         <TablePagination
                                             rowsPerPageOptions={[5, 10, 25, 50]}
                                             component="div"

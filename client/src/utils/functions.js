@@ -110,11 +110,18 @@ export const collectReportDownloadCandidates = (report, downloadBaseUrl = REPORT
         ? report.reportLink.map((x) => String(x || '').trim()).filter(Boolean)
         : [];
 
-    const docLinks = links.filter((link) => !isLikelyImageInvoiceLink(link));
-    for (const link of docLinks) {
+    const signedLinks = Array.isArray(report?.signedReportLink)
+        ? report.signedReportLink.map((x) => String(x || '').trim()).filter(Boolean)
+        : [];
+
+    for (const link of signedLinks) {
+        push(link);
+    }
+
+    for (const link of links) {
         if (/\.pdf(\?|#|$)/i.test(link)) push(link);
     }
-    for (const link of docLinks) {
+    for (const link of links) {
         push(link);
     }
 

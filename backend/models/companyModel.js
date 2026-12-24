@@ -8,6 +8,12 @@ const contactPersonSchema = new mongoose.Schema({
     designation: { type: String, required: false }, // Optional designation field
     dob: { type: String, required: false }, // Optional date of birth field
     canReceiveCreditOtp: { type: Boolean, default: false }, // Selected contacts can receive credit-purchase OTP
+    status: {
+        type: String,
+        enum: ["Active", "Exiting", "Exited"],
+        default: "Active",
+    },
+    exitedAt: { type: Date, default: null },
 }, { _id: false }); // _id: false to prevent Mongoose from adding _id to subdocuments
 
 const deliveryAddressSchema = new mongoose.Schema({

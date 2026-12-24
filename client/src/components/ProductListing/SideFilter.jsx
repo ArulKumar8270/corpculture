@@ -61,10 +61,10 @@ const SideFilter = forwardRef(({
     };
 
     return (
-        <div className="hidden sm:flex flex-col w-1/5 px-1 self-start">
+        <div className="hidden sm:flex flex-col w-1/5 min-w-[13.5rem] max-w-[18rem] px-1 self-stretch min-h-0">
             <div
                 ref={ref}
-                className="flex flex-col bg-white rounded-2xl shadow-xl border border-[#e6fbff]"
+                className="flex flex-col bg-white rounded-2xl shadow-xl border border-[#e6fbff] h-full max-h-full overflow-y-auto"
             >
                 <div className="flex items-center justify-between gap-5 px-4 py-3 border-b rounded-t-2xl">
                     <p className="text-lg font-bold text-[#019ee3]">Filters</p>
@@ -76,7 +76,7 @@ const SideFilter = forwardRef(({
                     </span>
                 </div>
 
-                <div className="flex flex-col gap-2 py-3 text-sm overflow-hidden">
+                <div className="flex flex-col gap-2 py-3 text-sm">
                     <div className="flex flex-col gap-2 border-b px-4">
                         <span className="font-semibold text-xs text-[#afcb09]">PRICE</span>
                         <Slider

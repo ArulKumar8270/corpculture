@@ -744,6 +744,28 @@ const HomeScreen = () => {
         )}
       </View>
 
+      <View style={{ marginHorizontal: 12, marginTop: 10, marginBottom: 4, borderRadius: 18, backgroundColor: '#019ee3', padding: 12 }}>
+        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16, marginBottom: 10 }}>Customer Services</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {[
+            { title: 'QR Complaint', text: 'Log a complaint', screen: 'QrEntry' },
+            { title: 'Edit Complaint', text: 'Update with mobile', screen: 'QrComplaintEdit' },
+            { title: 'Video Service', text: 'Upload and pay', screen: 'VideoService' },
+            { title: 'Notice Board', text: 'Sales and service', screen: 'NoticeBoard' },
+            { title: 'Birthday Coupon', text: 'Check or redeem', screen: 'BirthdayCoupon' },
+          ].map((item) => (
+            <TouchableOpacity
+              key={item.screen}
+              style={{ backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, width: '48%' }}
+              onPress={() => navigation.navigate(item.screen as never)}
+            >
+              <Text style={{ color: '#019ee3', fontWeight: '800' }}>{item.title}</Text>
+              <Text style={{ color: '#66747d', fontSize: 11, marginTop: 2 }}>{item.text}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
       {/* Company Picker Modal */}
       <Modal
         visible={companyPickerVisible}

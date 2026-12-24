@@ -2,6 +2,8 @@ import crypto from "crypto";
 import CreditOtp from "../../models/creditOtpModel.js";
 import companyModel from "../../models/companyModel.js";
 import { sendCreditOtpSms, getSmsRemainingCredits } from "../../utils/sendCreditOtpSms.js";
+import { userCanAccessCompany } from "../../utils/companyCreditUtil.js";
+import { isActiveContactStatus } from "../../utils/companyMemberUtil.js";
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -20,10 +22,16 @@ const maskPhone = (phone) => {
 const getCreditOtpRecipients = (company) => {
     if (!company || !Array.isArray(company.contactPersons)) return [];
     return company.contactPersons
-        .filter((person) => person && person.canReceiveCreditOtp)
+        .filter(
+            (person) =>
+                person &&
+                Boolean(person.canReceiveCreditOtp) &&
+                isActiveContactStatus(person.status)
+        )
         .map((person) => ({
             name: String(person.name || "").trim(),
             mobile: normalizePhone(person.mobile),
+            email: String(person.email || "").trim(),
             designation: String(person.designation || "").trim(),
         }))
         .filter((person) => person.name && person.mobile.length >= 10);
@@ -36,6 +44,14 @@ export const listCreditOtpRecipients = async (req, res) => {
             return res.status(400).send({
                 success: false,
                 message: "companyId is required",
+            });
+        }
+
+        const canAccess = await userCanAccessCompany(req.user, companyId);
+        if (!canAccess) {
+            return res.status(403).send({
+                success: false,
+                message: "You do not have access to this company",
             });
         }
 
@@ -78,6 +94,14 @@ export const sendCreditCheckoutOtp = async (req, res) => {
             return res.status(400).send({
                 success: false,
                 message: "Select a contact person to receive the OTP",
+            });
+        }
+
+        const canAccess = await userCanAccessCompany(req.user, companyId);
+        if (!canAccess) {
+            return res.status(403).send({
+                success: false,
+                message: "You do not have access to this company",
             });
         }
 

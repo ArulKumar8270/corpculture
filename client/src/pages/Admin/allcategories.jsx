@@ -16,7 +16,7 @@ const AllCategories = () => {
     const [loading, setLoading] = useState(true);
     const [viewMode, setViewMode] = useState("active");
     const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-    const [categoryForm, setCategoryForm] = useState({ name: "", commission: "0" });
+    const [categoryForm, setCategoryForm] = useState({ name: "", commission: 0 });
     const [categoryErrors, setCategoryErrors] = useState({});
     const [categoryLoading, setCategoryLoading] = useState(false);
     const [editingCategoryId, setEditingCategoryId] = useState(null); // Track which category is being edited
@@ -27,7 +27,7 @@ const AllCategories = () => {
 
     const handleCategoryOpen = () => {
         setCategoryModalOpen(true);
-        setCategoryForm({ name: "", commission: "" });
+        setCategoryForm({ name: "", commission: 0 });
         setCategoryErrors({});
         setEditingCategoryId(null); // Reset editing state
     };
@@ -48,7 +48,7 @@ const AllCategories = () => {
     const handleCategoryClose = () => {
         setCategoryModalOpen(false);
         setEditingCategoryId(null);
-        setCategoryForm({ name: "", commission: "" });
+        setCategoryForm({ name: "", commission: 0 });
         setCategoryErrors({});
     };
 
@@ -61,11 +61,12 @@ const AllCategories = () => {
         e.preventDefault();
         let errors = {};
         if (!categoryForm.name.trim()) errors.name = "Category name is required";
-        if (!categoryForm.commission || isNaN(categoryForm.commission)) errors.commission = "Commission is required and must be a number";
         if (Object.keys(errors).length > 0) {
             setCategoryErrors(errors);
             return;
         }
+        const commission = Number(categoryForm.commission);
+        const commissionValue = Number.isFinite(commission) ? commission : 0;
         setCategoryLoading(true);
         try {
             if (editingCategoryId) {
@@ -74,7 +75,7 @@ const AllCategories = () => {
                     `${import.meta.env.VITE_SERVER_URL}/api/v1/category/update/${editingCategoryId}`,
                     {
                         name: categoryForm.name.trim(),
-                        commission: Number(categoryForm.commission),
+                        commission: commissionValue,
                     },
                     {
                         headers: { Authorization: auth.token }
@@ -85,7 +86,7 @@ const AllCategories = () => {
                 // Create new category
                 await axios.post(`${import.meta.env.VITE_SERVER_URL}/api/v1/category/create`, {
                     name: categoryForm.name.trim(),
-                    commission: Number(categoryForm.commission),
+                    commission: commissionValue,
                 }, {
                     headers: { Authorization: auth.token }
                 });

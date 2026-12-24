@@ -787,7 +787,8 @@ const CustomDrawerContent = (props: CustomDrawerContentProps) => {
   // Other Settings Section
   const renderOtherSettings = () => {
     // Always show for admins, otherwise check permission
-    if (!isAdmin && !hasPermission('otherSettings', 'view')) return null;
+    const isEmployee = user?.role === 3 || Number(user?.role) === 3;
+    if (!isAdmin && !isEmployee && !hasPermission('otherSettings', 'view')) return null;
 
     return (
       <View style={styles.section}>
@@ -877,6 +878,14 @@ const CustomDrawerContent = (props: CustomDrawerContentProps) => {
                 onPress={() => navigateToScreen('GiftSettings')}
               >
                 <Text style={styles.menuItemText}>Gift</Text>
+              </TouchableOpacity>
+            )}
+            {(isAdmin || hasPermission('otherSettingsCompanyQr', 'view') || hasPermission('otherSettingsQrComplaints', 'view') || hasPermission('otherSettingsNoticeBoard', 'view') || hasPermission('otherSettingsCustomerNotices', 'view') || hasPermission('otherSettingsBirthday', 'view') || hasPermission('otherSettingsVideoService', 'view')) && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => navigateToScreen('CustomerEngagement')}
+              >
+                <Text style={styles.menuItemText}>Customer Engagement</Text>
               </TouchableOpacity>
             )}
           </View>

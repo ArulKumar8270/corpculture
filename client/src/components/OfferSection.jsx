@@ -4,6 +4,7 @@ import axios from "axios";
 import { useAuth } from '../context/auth';
 import { useFrontHomeSettings } from '../context/frontHomeSettings';
 import { listServiceDeliveryAddresses } from '../utils/companyShipping';
+import { normalizePhoneDigits } from '../utils/phoneNormalize';
 
 const BookShowcase = ({ books: booksProp = [], categoryBanners = [] }) => {
   const { sales, rentalDefaultImage } = useFrontHomeSettings();
@@ -102,7 +103,7 @@ const BookShowcase = ({ books: booksProp = [], categoryBanners = [] }) => {
     if (!form.customerType) newErrors.customerType = "Type of customer is required";
     if (!form.phone) newErrors.phone = "Phone is required";
     // Basic phone number validation (e.g., 10 digits)
-    else if (!/^\d{10}$/.test(form.phone)) newErrors.phone = "Phone number must be 10 digits";
+    else if (!/^\d{10}$/.test(normalizePhoneDigits(form.phone))) newErrors.phone = "Phone number must be 10 digits";
 
     if (!form.companyName) newErrors.companyName = "Company name is required";
     if (!form.contactPerson) newErrors.contactPerson = "Contact person is required";
@@ -228,8 +229,9 @@ const BookShowcase = ({ books: booksProp = [], categoryBanners = [] }) => {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    const nextValue = name === 'phone' ? normalizePhoneDigits(value) : value;
     setForm(prevForm => {
-      const newForm = { ...prevForm, [name]: value };
+      const newForm = { ...prevForm, [name]: nextValue };
       // If customerType changes, clear oldServiceId if not Rework
       if (name === 'customerType' && value !== 'Rework') {
         newForm.oldServiceId = '';
@@ -245,7 +247,7 @@ const BookShowcase = ({ books: booksProp = [], categoryBanners = [] }) => {
     setErrors({ ...errors, [name]: undefined });
 
     if (name === 'phone') {
-      fetchServicesByPhone(value); // Trigger the fetch function
+      fetchServicesByPhone(nextValue); // Trigger the fetch function
     }
   };
 
@@ -286,6 +288,7 @@ const BookShowcase = ({ books: booksProp = [], categoryBanners = [] }) => {
       // Replace with your actual API endpoint
       await axios.post(`${import.meta.env.VITE_SERVER_URL}/api/v1/rental/create`, {
         ...form,
+        phone: normalizePhoneDigits(form.phone),
         companyId : form.companyId !== '' ? form.companyId : null,
         serviceImage: imageUrl || rentalDefaultImage || undefined,
         paymentMethod: form.paymentMethod,
@@ -424,8 +427,13 @@ const BookShowcase = ({ books: booksProp = [], categoryBanners = [] }) => {
                       name="phone"
                       value={form.phone}
                       onChange={handleChange} // Use the modified handleChange
+                      onPaste={(e) => {
+                        e.preventDefault();
+                        const pasted = e.clipboardData?.getData("text") || "";
+                        handleChange({ target: { name: "phone", value: pasted } });
+                      }}
                       className={`w-full rounded-lg px-3 py-2 border ${errors.phone || fetchError ? "border-red-400" : "border-gray-300"} focus:border-sky-500 focus:ring-2 focus:ring-sky-200 transition bg-white`} // Add error styling based on fetchError
-                      maxLength="10" // Limit input to 10 digits
+                      inputMode="tel"
                     />
                     {errors.phone && <span className="text-red-500 text-xs">{errors.phone}</span>}
                     {/* Display loading or error message for phone lookup */}

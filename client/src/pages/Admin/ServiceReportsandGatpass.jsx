@@ -168,7 +168,15 @@ const ServiceReportsandGatpass = (props) => {
                     isOperationalDocumentReportType(expectedType)
                         ? rows.filter((r) => r?.reportType === expectedType)
                         : rows;
-                setReports(filtered);
+                const unique = [];
+                const seen = new Set();
+                for (const row of filtered) {
+                    const id = String(row?._id || "");
+                    if (!id || seen.has(id)) continue;
+                    seen.add(id);
+                    unique.push(row);
+                }
+                setReports(unique);
                 setTotalCount(response.data.totalCount || 0);
             } else {
                 toast.error(response.data.message || 'Failed to fetch reports.');
@@ -374,11 +382,17 @@ const ServiceReportsandGatpass = (props) => {
         input.click();
     };
 
-    const handleDownloadReport = async (report) => {
-        const candidates = collectReportDownloadCandidates(report, REPORT_DOWNLOAD_BASE_URL);
+    const uploadedReportLinks = (report) =>
+        [
+            ...(Array.isArray(report?.signedReportLink) ? report.signedReportLink : []),
+            ...(Array.isArray(report?.reportLink) ? report.reportLink : []),
+        ]
+            .map((link) => String(link || '').trim())
+            .filter(Boolean);
 
-        if (candidates.length === 0) {
-            toast.error('Report id missing');
+    const openFirstAvailableUrl = async (candidates, emptyMessage) => {
+        if (!candidates.length) {
+            toast.error(emptyMessage || 'No uploaded file found');
             return;
         }
 
@@ -391,15 +405,77 @@ const ServiceReportsandGatpass = (props) => {
                     break;
                 }
             } catch {
-                // try next candidate
+                // CORS or network: keep the uploaded/public URL and open it directly.
+                urlToOpen = url;
+                break;
             }
         }
 
-        if (!urlToOpen) {
-            urlToOpen = candidates[0];
-        }
+        window.open(urlToOpen || candidates[0], '_blank', 'noopener,noreferrer');
+    };
 
-        window.open(urlToOpen, '_blank', 'noopener,noreferrer');
+    const handleViewReport = async (report) => {
+        await openFirstAvailableUrl(uploadedReportLinks(report), 'No uploaded file found to view');
+    };
+
+    const handleDownloadReport = async (report) => {
+        const uploaded = uploadedReportLinks(report);
+        const candidates = uploaded.length
+            ? uploaded
+            : collectReportDownloadCandidates(report, REPORT_DOWNLOAD_BASE_URL);
+        await openFirstAvailableUrl(candidates, 'Report id missing');
+    };
+
+    const handleUploadSignedReport = async (reportId, existingLinks) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.pdf,.jpg,.jpeg,.png';
+
+        input.onchange = async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                setUploadingReportId(reportId);
+                const res = await axios.post(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/auth/upload-file`,
+                    formData,
+                    { headers: { Authorization: auth?.token } }
+                );
+
+                if (!res.data?.fileUrl) {
+                    toast.error('File upload failed');
+                    return;
+                }
+
+                await axios.put(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/report/${reportId}`,
+                    { signedReportLink: [...(existingLinks || []), res.data.fileUrl] },
+                    { headers: { Authorization: auth.token } }
+                );
+
+                toast.success('Signed copy uploaded successfully');
+                fetchReports(
+                    fromDate,
+                    toDate,
+                    companyNameFilter,
+                    assignedToFilter,
+                    serialNoFilter,
+                    page,
+                    rowsPerPage
+                );
+            } catch (error) {
+                console.error('Signed upload failed:', error);
+                toast.error('Failed to upload signed copy');
+            } finally {
+                setUploadingReportId(null);
+            }
+        };
+
+        input.click();
     };
 
     const handleChangePage = (event, newPage) => {
@@ -727,6 +803,22 @@ const ServiceReportsandGatpass = (props) => {
                                                         ) : (
                                                             <UploadFileIcon />
                                                         )}
+                                                    </IconButton>
+                                                </Tooltip>
+                                                {isOperationalDocumentReportType(props?.reportType || report?.reportType) ? (
+                                                    <Tooltip title="Upload Signed Copy">
+                                                        <IconButton
+                                                            onClick={() => handleUploadSignedReport(report._id, report?.signedReportLink)}
+                                                            color="success"
+                                                            disabled={uploadingReportId === report._id}
+                                                        >
+                                                            <UploadFileIcon />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                ) : null}
+                                                <Tooltip title="View Uploaded File">
+                                                    <IconButton onClick={() => handleViewReport(report)} color="primary">
+                                                        <VisibilityIcon />
                                                     </IconButton>
                                                 </Tooltip>
                                                 <Tooltip title="Download Report">

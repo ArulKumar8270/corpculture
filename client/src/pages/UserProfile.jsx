@@ -34,6 +34,17 @@ import {
     getCommissionReferenceLabel,
     getCommissionProductLabel,
 } from "../utils/commissionDisplay";
+import ProfileCompanies from "./user/ProfileCompanies";
+import {
+    fetchAllCompanyPendingInvoices,
+    formatPendingInvoiceLabel,
+    paymentUpdateUrl,
+    buildPaymentReceiptPayload,
+    invoiceCategoryOf,
+    PAYMENT_INVOICE_TYPES,
+} from "../utils/pendingInvoices";
+import TrashStatusToggle from "../components/TrashStatusToggle";
+import { isTrashView } from "../utils/trashApi";
 
 const UserProfile = () => {
     const { auth, setAuth } = useAuth();
@@ -58,6 +69,10 @@ const UserProfile = () => {
     const [openPaymentModal, setOpenPaymentModal] = useState(false);
     const [selectedInvoice, setSelectedInvoice] = useState(null);
     const [companyPendingInvoice, setCompanyPendingInvoice] = useState([]);
+    const [invoiceTypeFilters, setInvoiceTypeFilters] = useState([...PAYMENT_INVOICE_TYPES]);
+    const [salesTrashView, setSalesTrashView] = useState("active");
+    const [trashedSalesDocs, setTrashedSalesDocs] = useState([]);
+    const [loadingSalesTrash, setLoadingSalesTrash] = useState(false);
     const [loadingPendingInvoices, setLoadingPendingInvoices] = useState(false);
     const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
     const [balanceAmount, setBalanceAmount] = useState(0);
@@ -189,6 +204,69 @@ const UserProfile = () => {
         };
         fetchInvoices();
     }, [selectedCompany, auth?.token]);
+
+    useEffect(() => {
+        const role = Number(auth?.user?.role);
+        if (!auth?.token || (role !== 1 && role !== 3) || !isTrashView(salesTrashView)) {
+            setTrashedSalesDocs([]);
+            return;
+        }
+        const fetchTrash = async () => {
+            try {
+                setLoadingSalesTrash(true);
+                const headers = { Authorization: auth.token };
+                const trashInvoiceUrl =
+                    role === 3
+                        ? `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/assignedTo/${auth.user._id}/invoice?status=trash`
+                        : `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all?status=trash`;
+                const trashQuotationUrl =
+                    role === 3
+                        ? `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/assignedTo/${auth.user._id}/quotation?status=trash`
+                        : `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all?status=trash`;
+                const [invoiceRes, quotationRes] = await Promise.all([
+                    axios.post(
+                        trashInvoiceUrl,
+                        role === 3
+                            ? {}
+                            : { invoiceType: "invoice", includeCancelled: true, page: 1, limit: 10000 },
+                        { headers }
+                    ),
+                    axios.post(
+                        trashQuotationUrl,
+                        role === 3
+                            ? {}
+                            : { invoiceType: "quotation", includeCancelled: true, page: 1, limit: 10000 },
+                        { headers }
+                    ),
+                ]);
+                setTrashedSalesDocs([
+                    ...(invoiceRes.data?.salesInvoices || []).map((row) => ({ ...row, _docType: "Invoice" })),
+                    ...(quotationRes.data?.salesInvoices || []).map((row) => ({ ...row, _docType: "Quotation" })),
+                ]);
+            } catch (error) {
+                console.error(error);
+                toast.error("Failed to load sales trash");
+                setTrashedSalesDocs([]);
+            } finally {
+                setLoadingSalesTrash(false);
+            }
+        };
+        fetchTrash();
+    }, [auth?.token, auth?.user?.role, salesTrashView]);
+
+    const handleRestoreSalesTrash = async (id) => {
+        try {
+            await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/restore/${id}`,
+                {},
+                { headers: { Authorization: auth.token } }
+            );
+            toast.success("Restored from trash");
+            setTrashedSalesDocs((prev) => prev.filter((row) => row._id !== id));
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to restore");
+        }
+    };
 
     const handleProfile = () => {
         setProfile(!profile);
@@ -356,23 +434,11 @@ const UserProfile = () => {
                 setPendingAmount(0);
                 try {
                     setLoadingPendingInvoices(true);
-                    let response = await axios.post(
-                        `${import.meta.env.VITE_SERVER_URL}/api/v1/service-invoice/all`,
-                        {
-                            companyId: selectedInvoice?.companyId?._id || selectedInvoice?.companyId,
-                            invoiceType: "invoice",
-                            tdsAmount: { $eq: null },
-                            status: { $ne: "Paid" },
-                            page: 1,
-                            limit: 10000,
-                        },
-                        {
-                            headers: {
-                                Authorization: auth.token,
-                            },
-                        }
+                    const pending = await fetchAllCompanyPendingInvoices(
+                        selectedInvoice?.companyId?._id || selectedInvoice?.companyId,
+                        auth.token
                     );
-                    setCompanyPendingInvoice(response.data?.serviceInvoices || []);
+                    setCompanyPendingInvoice(pending);
                 } catch (err) {
                     console.log(err, "Api error");
                     setCompanyPendingInvoice([]);
@@ -425,9 +491,14 @@ const UserProfile = () => {
                 payload.pendingAmount = pendingAmount || 0;
             }
 
+            const allocatedInvoice = companyPendingInvoice?.find((inv) => inv._id === selectedInvoiceId);
             const invoiceId = balanceAmount && selectedInvoiceId ? selectedInvoiceId : selectedInvoice._id;
             const res = await axios.put(
-                `${import.meta.env.VITE_SERVER_URL}/api/v1/service-invoice/update/${invoiceId}`,
+                paymentUpdateUrl(
+                    balanceAmount && selectedInvoiceId
+                        ? allocatedInvoice || { _id: selectedInvoiceId, invoiceCategory: "Service" }
+                        : { ...selectedInvoice, invoiceCategory: selectedInvoice?.invoiceCategory || "Service" }
+                ),
                 payload,
                 {
                     headers: {
@@ -439,7 +510,14 @@ const UserProfile = () => {
             if (res.data?.success) {
                 toast.success(res.data.message || "Payment details updated successfully!");
                 try {
-                    const res = await axios.post('https://n8n.nicknameinfo.net/webhook/fb83e945-2e49-4a73-acce-fd08632ef1a8', { invoiceId: invoiceId});
+                    const n8nPayload = buildPaymentReceiptPayload({
+                        invoice: selectedInvoice,
+                        paymentForm,
+                        currentInvoicePayment: Number(payload.paymentAmount) || 0,
+                        selectedInvoiceIds: selectedInvoiceId ? [selectedInvoiceId] : [],
+                        pendingInvoices: companyPendingInvoice,
+                    });
+                    const res = await axios.post('https://n8n.nicknameinfo.net/webhook/fb83e945-2e49-4a73-acce-fd08632ef1a8', n8nPayload);
                     if (res) {
                         toast.success('Payment acknowledgement sent successfully!');
                     }
@@ -1008,15 +1086,6 @@ const UserProfile = () => {
                                         onChange={handlePaymentFormChange}
                                         size="small"
                                     />
-                                    <TextField
-                                        fullWidth
-                                        margin="normal"
-                                        label="Company Name"
-                                        name="companyNamePayment"
-                                        value={paymentForm.companyNamePayment}
-                                        onChange={handlePaymentFormChange}
-                                        size="small"
-                                    />
                                 </>
                             )}
 
@@ -1051,15 +1120,6 @@ const UserProfile = () => {
                                         onChange={handlePaymentFormChange}
                                         size="small"
                                     />
-                                    <TextField
-                                        fullWidth
-                                        margin="normal"
-                                        label="Company Name"
-                                        name="companyNamePayment"
-                                        value={paymentForm.companyNamePayment}
-                                        onChange={handlePaymentFormChange}
-                                        size="small"
-                                    />
                                 </>
                             )}
 
@@ -1071,15 +1131,6 @@ const UserProfile = () => {
                                         label="UPI ID"
                                         name="transactionDetails"
                                         value={paymentForm.transactionDetails}
-                                        onChange={handlePaymentFormChange}
-                                        size="small"
-                                    />
-                                    <TextField
-                                        fullWidth
-                                        margin="normal"
-                                        label="Company Name"
-                                        name="companyNamePayment"
-                                        value={paymentForm.companyNamePayment}
                                         onChange={handlePaymentFormChange}
                                         size="small"
                                     />
@@ -1127,6 +1178,24 @@ const UserProfile = () => {
                                             Previous Invoice Balance - ₹{balanceAmount.toFixed(2)}
                                         </p>
                                     )}
+                                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+                                        {PAYMENT_INVOICE_TYPES.map((type) => (
+                                            <label key={type} className="flex items-center gap-1 text-sm">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={invoiceTypeFilters.includes(type)}
+                                                    onChange={() =>
+                                                        setInvoiceTypeFilters((prev) =>
+                                                            prev.includes(type)
+                                                                ? prev.filter((item) => item !== type)
+                                                                : [...prev, type]
+                                                        )
+                                                    }
+                                                />
+                                                {type}
+                                            </label>
+                                        ))}
+                                    </Box>
                                     <FormControl fullWidth margin="normal" size="small">
                                         <InputLabel id="pending-invoice-label">
                                             Select Pending Invoice
@@ -1153,18 +1222,15 @@ const UserProfile = () => {
                                                 {companyPendingInvoice
                                                     ?.filter(
                                                         (pendingInv) =>
-                                                            pendingInv._id !== selectedInvoice?._id
+                                                            pendingInv._id !== selectedInvoice?._id &&
+                                                            invoiceTypeFilters.includes(invoiceCategoryOf(pendingInv))
                                                     )
                                                     .map((pendingInv) => (
                                                         <MenuItem
                                                             key={pendingInv._id}
                                                             value={pendingInv._id}
                                                         >
-                                                            {new Date(
-                                                                pendingInv.invoiceDate
-                                                            ).toLocaleDateString() +
-                                                                " - ₹" +
-                                                                pendingInv?.grandTotal}
+                                                            {formatPendingInvoiceLabel(pendingInv)}
                                                         </MenuItem>
                                                     ))}
                                             </Select>
@@ -1236,6 +1302,53 @@ const UserProfile = () => {
                         </div>
                     </div>
                 </div>
+
+                {/* Company list for logged-in members */}
+                <div className="mt-8">
+                    <ProfileCompanies />
+                </div>
+                {(Number(auth?.user?.role) === 1 || Number(auth?.user?.role) === 3) && (
+                    <div className="bg-white rounded-lg shadow-md p-6 mt-8">
+                        <h3 className="text-xl font-bold text-gray-800 mb-3">Sales Trash</h3>
+                        <TrashStatusToggle viewMode={salesTrashView} onChange={setSalesTrashView} />
+                        {isTrashView(salesTrashView) ? (
+                            loadingSalesTrash ? (
+                                <p className="text-sm text-gray-600 mt-3">Loading trash...</p>
+                            ) : trashedSalesDocs.length === 0 ? (
+                                <p className="text-sm text-gray-600 mt-3">No trashed sales invoices or quotations.</p>
+                            ) : (
+                                <TableContainer component={Paper} sx={{ mt: 2 }}>
+                                    <Table size="small">
+                                        <TableHead>
+                                            <TableRow>
+                                                <TableCell>Type</TableCell>
+                                                <TableCell>Number</TableCell>
+                                                <TableCell>Company</TableCell>
+                                                <TableCell>Actions</TableCell>
+                                            </TableRow>
+                                        </TableHead>
+                                        <TableBody>
+                                            {trashedSalesDocs.map((row) => (
+                                                <TableRow key={row._id}>
+                                                    <TableCell>{row._docType}</TableCell>
+                                                    <TableCell>{row.invoiceNumber || "N/A"}</TableCell>
+                                                    <TableCell>{row.companyId?.companyName || "N/A"}</TableCell>
+                                                    <TableCell>
+                                                        <Button size="small" variant="contained" color="success" onClick={() => handleRestoreSalesTrash(row._id)}>
+                                                            Restore
+                                                        </Button>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
+                                </TableContainer>
+                            )
+                        ) : (
+                            <p className="text-sm text-gray-600 mt-3">Switch to Trash to restore sales invoices and quotations.</p>
+                        )}
+                    </div>
+                )}
 
                 {/* QR Code Section */}
                 <div className="bg-white rounded-lg shadow-md p-6 mt-8 flex justify-center">
@@ -1407,6 +1520,50 @@ const UserProfile = () => {
                         )}
                     </div>
                 </div>
+
+                <ProfileCompanies />
+                {(Number(auth?.user?.role) === 1 || Number(auth?.user?.role) === 3) && (
+                    <div className="bg-white rounded-lg shadow-md p-6 mt-8">
+                        <h3 className="text-xl font-bold text-gray-800 mb-3">Sales Trash</h3>
+                        <TrashStatusToggle viewMode={salesTrashView} onChange={setSalesTrashView} />
+                        {isTrashView(salesTrashView) ? (
+                            loadingSalesTrash ? (
+                                <p className="text-sm text-gray-600 mt-3">Loading trash...</p>
+                            ) : trashedSalesDocs.length === 0 ? (
+                                <p className="text-sm text-gray-600 mt-3">No trashed sales invoices or quotations.</p>
+                            ) : (
+                                <TableContainer component={Paper} sx={{ mt: 2 }}>
+                                    <Table size="small">
+                                        <TableHead>
+                                            <TableRow>
+                                                <TableCell>Type</TableCell>
+                                                <TableCell>Number</TableCell>
+                                                <TableCell>Company</TableCell>
+                                                <TableCell>Actions</TableCell>
+                                            </TableRow>
+                                        </TableHead>
+                                        <TableBody>
+                                            {trashedSalesDocs.map((row) => (
+                                                <TableRow key={row._id}>
+                                                    <TableCell>{row._docType}</TableCell>
+                                                    <TableCell>{row.invoiceNumber || "N/A"}</TableCell>
+                                                    <TableCell>{row.companyId?.companyName || "N/A"}</TableCell>
+                                                    <TableCell>
+                                                        <Button size="small" variant="contained" color="success" onClick={() => handleRestoreSalesTrash(row._id)}>
+                                                            Restore
+                                                        </Button>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
+                                </TableContainer>
+                            )
+                        ) : (
+                            <p className="text-sm text-gray-600 mt-3">Switch to Trash to restore sales invoices and quotations.</p>
+                        )}
+                    </div>
+                )}
 
                 {/* My Commission */}
                 {Number(auth?.user?.role) === 0 ? (
@@ -1670,15 +1827,6 @@ const UserProfile = () => {
                                         onChange={handlePaymentFormChange}
                                         size="small"
                                     />
-                                    <TextField
-                                        fullWidth
-                                        margin="normal"
-                                        label="Company Name"
-                                        name="companyNamePayment"
-                                        value={paymentForm.companyNamePayment}
-                                        onChange={handlePaymentFormChange}
-                                        size="small"
-                                    />
                                 </>
                             )}
 
@@ -1713,15 +1861,6 @@ const UserProfile = () => {
                                         onChange={handlePaymentFormChange}
                                         size="small"
                                     />
-                                    <TextField
-                                        fullWidth
-                                        margin="normal"
-                                        label="Company Name"
-                                        name="companyNamePayment"
-                                        value={paymentForm.companyNamePayment}
-                                        onChange={handlePaymentFormChange}
-                                        size="small"
-                                    />
                                 </>
                             )}
 
@@ -1733,15 +1872,6 @@ const UserProfile = () => {
                                         label="UPI ID"
                                         name="transactionDetails"
                                         value={paymentForm.transactionDetails}
-                                        onChange={handlePaymentFormChange}
-                                        size="small"
-                                    />
-                                    <TextField
-                                        fullWidth
-                                        margin="normal"
-                                        label="Company Name"
-                                        name="companyNamePayment"
-                                        value={paymentForm.companyNamePayment}
                                         onChange={handlePaymentFormChange}
                                         size="small"
                                     />
@@ -1789,6 +1919,24 @@ const UserProfile = () => {
                                             Previous Invoice Balance - ₹{balanceAmount.toFixed(2)}
                                         </p>
                                     )}
+                                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+                                        {PAYMENT_INVOICE_TYPES.map((type) => (
+                                            <label key={type} className="flex items-center gap-1 text-sm">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={invoiceTypeFilters.includes(type)}
+                                                    onChange={() =>
+                                                        setInvoiceTypeFilters((prev) =>
+                                                            prev.includes(type)
+                                                                ? prev.filter((item) => item !== type)
+                                                                : [...prev, type]
+                                                        )
+                                                    }
+                                                />
+                                                {type}
+                                            </label>
+                                        ))}
+                                    </Box>
                                     <FormControl fullWidth margin="normal" size="small">
                                         <InputLabel id="pending-invoice-label">
                                             Select Pending Invoice
@@ -1815,18 +1963,15 @@ const UserProfile = () => {
                                                 {companyPendingInvoice
                                                     ?.filter(
                                                         (pendingInv) =>
-                                                            pendingInv._id !== selectedInvoice?._id
+                                                            pendingInv._id !== selectedInvoice?._id &&
+                                                            invoiceTypeFilters.includes(invoiceCategoryOf(pendingInv))
                                                     )
                                                     .map((pendingInv) => (
                                                         <MenuItem
                                                             key={pendingInv._id}
                                                             value={pendingInv._id}
                                                         >
-                                                            {new Date(
-                                                                pendingInv.invoiceDate
-                                                            ).toLocaleDateString() +
-                                                                " - ₹" +
-                                                                pendingInv?.grandTotal}
+                                                            {formatPendingInvoiceLabel(pendingInv)}
                                                         </MenuItem>
                                                     ))}
                                             </Select>

@@ -100,6 +100,12 @@ const orderSchema = new mongoose.Schema({
         landmark: {
             type: String,
         },
+        billingAddress: {
+            type: String,
+        },
+        deliveryAddress: {
+            type: String,
+        },
     },
     orderStatus: {
         type: String,
@@ -130,6 +136,14 @@ const orderSchema = new mongoose.Schema({
     companyId: {
         type: mongoose.Schema.ObjectId,
         ref: "Company",
+    },
+    quotationSendTo: {
+        type: [String],
+        default: [],
+    },
+    quotationId: {
+        type: mongoose.Schema.ObjectId,
+        ref: "SalesInvoice",
     },
     deliveredAt: Date,
     shippedAt: Date,

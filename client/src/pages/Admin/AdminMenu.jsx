@@ -15,6 +15,7 @@ import UploadFileIcon from '@mui/icons-material/UploadFile'; // Import icon for 
 import AssessmentIcon from '@mui/icons-material/Assessment'; // Import icon for Reports
 import StoreIcon from '@mui/icons-material/Store'; // Import icon for Vendor
 import SettingsIcon from '@mui/icons-material/Settings'; // Import icon for Other Settings
+import InboxIcon from '@mui/icons-material/Inbox';
 import { useState, useEffect } from 'react'; // {{ edit_1 }} Added useEffect
 import axios from 'axios'; // {{ edit_1 }} Added axios
 
@@ -43,6 +44,7 @@ const AdminMenu = ({ toggleMenu }) => {
         reports: false, // New section, default to collapsed
         vendor: false, // New section, default to collapsed
         otherSettings: true, // New section, default to collapsed
+        engagement: true,
     });
 
     const [smsCredits, setSmsCredits] = useState(null);
@@ -326,6 +328,17 @@ const AdminMenu = ({ toggleMenu }) => {
     const hasPermission = (key) => {
         return userPermissions.some(p => p.key === key && p.actions.includes('view')) || auth?.user?.role === 1;
     };
+    const isEmployee = Number(auth?.user?.role) === 3;
+    const canViewCustomerEngagement = [
+        'otherSettingsCompanyQr',
+        'otherSettingsQrComplaints',
+        'otherSettingsNoticeBoard',
+        'otherSettingsCustomerNotices',
+        'otherSettingsBirthday',
+        'otherSettingsVideoService',
+    ].some((key) => hasPermission(key));
+    const canViewSalesInvoices = hasPermission('salesInvoice') || (isEmployee && hasPermission('salesOrders'));
+    const canViewSalesQuotations = hasPermission('salesQuotation') || (isEmployee && hasPermission('salesOrders'));
     // {{ edit_2 }}
 
     // Function to toggle section expansion
@@ -416,7 +429,20 @@ const AdminMenu = ({ toggleMenu }) => {
 
 
                                 )}
-                                {/* Removed Manage Addresses and Pan Card as per new structure */}
+                                        <NavLink
+                                            to="./address"
+                                            onClick={scrollToTop}
+                                            className={({ isActive }) =>
+                                                `rounded-lg mx-2 my-1 transition-all ${isActive
+                                                    ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
+                                                    : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
+                                                }`
+                                            }
+                                        >
+                                            <div className="h-10 px-8 flex items-center">
+                                                Manage Addresses
+                                            </div>
+                                        </NavLink>
                             </div>
                         )}
                     </div>
@@ -498,7 +524,7 @@ const AdminMenu = ({ toggleMenu }) => {
                                                         </div>
                                                     </NavLink>
                                                 )}
-                                                {hasPermission('salesInvoice') && (
+                                                {canViewSalesInvoices && (
                                                     <NavLink
                                                         to="./salesInvoiceList"
                                                         onClick={scrollToTop}
@@ -514,7 +540,7 @@ const AdminMenu = ({ toggleMenu }) => {
                                                         </div>
                                                     </NavLink>
                                                 )}
-                                                {hasPermission('salesQuotation') && (
+                                                {canViewSalesQuotations && (
                                                     <NavLink
                                                         to="./salesQuotationList"
                                                         onClick={scrollToTop}
@@ -818,62 +844,6 @@ const AdminMenu = ({ toggleMenu }) => {
                                                         </div>
                                                     </NavLink>
                                                 )}
-                                                {hasPermission('rentalReport') && (<NavLink
-                                                    to="./rentalReportlist"
-                                                    onClick={scrollToTop}
-                                                    className={({ isActive }) =>
-                                                        `rounded-lg mx-2 my-1 transition-all ${isActive
-                                                            ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
-                                                            : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
-                                                        }`
-                                                    }
-                                                >
-                                                    <div className="h-10 px-8 flex items-center">
-                                                        Reports <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{recordCounts?.rentalReport}</span>
-                                                    </div>
-                                                </NavLink>)}
-                                                {hasPermission('rentalGatePass') && (<NavLink
-                                                    to="./rentalGatePassList"
-                                                    onClick={scrollToTop}
-                                                    className={({ isActive }) =>
-                                                        `rounded-lg mx-2 my-1 transition-all ${isActive
-                                                            ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
-                                                            : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
-                                                        }`
-                                                    }
-                                                >
-                                                    <div className="h-10 px-8 flex items-center">
-                                                        Gate Pass <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{recordCounts?.rentalGatePass}</span>
-                                                    </div>
-                                                </NavLink>)}
-                                                {hasPermission('rentalDeliveryChallan') && (<NavLink
-                                                    to="./rentalDeliveryChallanList"
-                                                    onClick={scrollToTop}
-                                                    className={({ isActive }) =>
-                                                        `rounded-lg mx-2 my-1 transition-all ${isActive
-                                                            ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
-                                                            : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
-                                                        }`
-                                                    }
-                                                >
-                                                    <div className="h-10 px-8 flex items-center">
-                                                        Delivery Challan (DC Copy) <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{recordCounts?.rentalDeliveryChallan}</span>
-                                                    </div>
-                                                </NavLink>)}
-                                                {hasPermission('rentalReturnableChallan') && (<NavLink
-                                                    to="./rentalReturnableChallanList"
-                                                    onClick={scrollToTop}
-                                                    className={({ isActive }) =>
-                                                        `rounded-lg mx-2 my-1 transition-all ${isActive
-                                                            ? "font-semibold text-[#019ee3] bg-[#e6fbff]"
-                                                            : "hover:bg-[#e6fbff] hover:text-[#019ee3]"
-                                                        }`
-                                                    }
-                                                >
-                                                    <div className="h-10 px-8 flex items-center">
-                                                        Returnable Challan <span className="ml-2 text-xs font-normal text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{recordCounts?.rentalReturnableChallan}</span>
-                                                    </div>
-                                                </NavLink>)}
                                                 {hasPermission('rentalPartners') && (
                                                     <NavLink
                                                         to="./commission?commissionFrom=Rental"
@@ -1141,6 +1111,78 @@ const AdminMenu = ({ toggleMenu }) => {
                     </div>
                 )}
                 {/* {{ edit_4 }} */}
+
+                {(auth?.user?.role === 1 || hasPermission('requests')) && (
+                    <div className="flex flex-col justify-center border-b">
+                        <NavLink
+                            to="./requests"
+                            onClick={scrollToTop}
+                            className={({ isActive }) =>
+                                `flex flex-row items-center gap-3 pl-4 pr-3 py-3 cursor-pointer transition-colors ${
+                                    isActive ? "bg-[#e6fbff]" : "hover:bg-gray-100"
+                                }`
+                            }
+                        >
+                            <InboxIcon className="text-[#019ee3]" />
+                            <div className="font-semibold text-sm text-gray-600 tracking-wide">
+                                REQUESTS
+                            </div>
+                        </NavLink>
+                    </div>
+                )}
+
+                {canViewCustomerEngagement && (
+                    <div className="flex flex-col justify-center border-b">
+                        <button
+                            className="flex flex-row items-center justify-between w-full gap-3 pl-4 pr-3 py-3 cursor-pointer hover:bg-gray-100 transition-colors"
+                            onClick={() => toggleSection('engagement')}
+                        >
+                            <div className="flex items-center gap-3">
+                                <InboxIcon className="text-[#019ee3]" />
+                                <div className="font-semibold text-sm text-gray-600 tracking-wide">
+                                    CUSTOMER ENGAGEMENT
+                                </div>
+                            </div>
+                            <KeyboardArrowDownIcon
+                                className={`text-gray-600 transition-transform ${expandedSections.engagement ? 'rotate-180' : 'rotate-0'}`}
+                            />
+                        </button>
+                        {expandedSections.engagement && (
+                            <div className="flex flex-col text-black font-light text-sm mb-2">
+                                {hasPermission('otherSettingsCompanyQr') && (
+                                    <NavLink to="./company-qr" onClick={scrollToTop} className={({ isActive }) => `rounded-lg mx-2 my-1 transition-all ${isActive ? "font-semibold text-[#019ee3] bg-[#e6fbff]" : "hover:bg-[#e6fbff] hover:text-[#019ee3]"}`}>
+                                        <div className="h-10 px-8 flex items-center">Company QR</div>
+                                    </NavLink>
+                                )}
+                                {hasPermission('otherSettingsQrComplaints') && (
+                                    <NavLink to="./qr-complaints" onClick={scrollToTop} className={({ isActive }) => `rounded-lg mx-2 my-1 transition-all ${isActive ? "font-semibold text-[#019ee3] bg-[#e6fbff]" : "hover:bg-[#e6fbff] hover:text-[#019ee3]"}`}>
+                                        <div className="h-10 px-8 flex items-center">QR Complaints</div>
+                                    </NavLink>
+                                )}
+                                {hasPermission('otherSettingsNoticeBoard') && (
+                                    <NavLink to="./notice-board" onClick={scrollToTop} className={({ isActive }) => `rounded-lg mx-2 my-1 transition-all ${isActive ? "font-semibold text-[#019ee3] bg-[#e6fbff]" : "hover:bg-[#e6fbff] hover:text-[#019ee3]"}`}>
+                                        <div className="h-10 px-8 flex items-center">Notice Board</div>
+                                    </NavLink>
+                                )}
+                                {hasPermission('otherSettingsCustomerNotices') && (
+                                    <NavLink to="./customer-notices" onClick={scrollToTop} className={({ isActive }) => `rounded-lg mx-2 my-1 transition-all ${isActive ? "font-semibold text-[#019ee3] bg-[#e6fbff]" : "hover:bg-[#e6fbff] hover:text-[#019ee3]"}`}>
+                                        <div className="h-10 px-8 flex items-center">Customer Notices</div>
+                                    </NavLink>
+                                )}
+                                {hasPermission('otherSettingsBirthday') && (
+                                    <NavLink to="./birthday-messages" onClick={scrollToTop} className={({ isActive }) => `rounded-lg mx-2 my-1 transition-all ${isActive ? "font-semibold text-[#019ee3] bg-[#e6fbff]" : "hover:bg-[#e6fbff] hover:text-[#019ee3]"}`}>
+                                        <div className="h-10 px-8 flex items-center">Birthday Messages</div>
+                                    </NavLink>
+                                )}
+                                {hasPermission('otherSettingsVideoService') && (
+                                    <NavLink to="./video-service" onClick={scrollToTop} className={({ isActive }) => `rounded-lg mx-2 my-1 transition-all ${isActive ? "font-semibold text-[#019ee3] bg-[#e6fbff]" : "hover:bg-[#e6fbff] hover:text-[#019ee3]"}`}>
+                                        <div className="h-10 px-8 flex items-center">Video Service</div>
+                                    </NavLink>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* {{ edit_5 }} */}
                 {hasPermission('otherSettings') && (

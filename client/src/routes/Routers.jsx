@@ -29,6 +29,12 @@ import DeleteAllOrder from "../pages/DeleteAllOrder.jsx";
 import CreditManagement from "../pages/Admin/CreditManagement";
 import QrEntryPage from "../pages/Public/QrEntryPage";
 import QrDemoPage from "../pages/Public/QrDemoPage";
+import QrComplaintPage from "../pages/Public/QrComplaintPage";
+import NoticeBoardPage from "../pages/Public/NoticeBoardPage";
+import VideoServicePage from "../pages/Public/VideoServicePage";
+import VideoPaymentReturn from "../pages/Public/VideoPaymentReturn";
+import QrComplaintEditPage from "../pages/Public/QrComplaintEditPage";
+import BirthdayCouponPage from "../pages/Public/BirthdayCouponPage";
 import TermsAndConditions from "../pages/Legal/TermsAndConditions";
 import RefundAndReturnPolicy from "../pages/Legal/RefundAndReturnPolicy";
 import PrivacyPolicy from "../pages/Legal/PrivacyPolicy";
@@ -44,7 +50,14 @@ const Routers = () => {
             <Route path="/search" element={<Products />} />
             <Route path="/cart" element={<Cart />} />
             <Route path="/qr" element={<QrEntryPage />} />
+            <Route path="/qr/complaint" element={<QrComplaintPage />} />
+            <Route path="/qr/edit" element={<QrComplaintEditPage />} />
+            <Route path="/qr/:companyId" element={<QrComplaintPage />} />
             <Route path="/qr-demo" element={<QrDemoPage />} />
+            <Route path="/notice-board" element={<NoticeBoardPage />} />
+            <Route path="/video-service" element={<VideoServicePage />} />
+            <Route path="/video-payment-return" element={<VideoPaymentReturn />} />
+            <Route path="/birthday-coupon" element={<BirthdayCouponPage />} />
             <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
             <Route path="/refund-and-return-policy" element={<RefundAndReturnPolicy />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />

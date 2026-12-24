@@ -279,7 +279,7 @@ const AllProducts = () => {
             // Replace with your actual API endpoint
             await axios.post(`${import.meta.env.VITE_SERVER_URL}/api/v1/category/create`, {
                 name: categoryForm.name.trim(),
-                commission: Number(categoryForm.commission),
+                commission: Number.isFinite(Number(categoryForm.commission)) ? Number(categoryForm.commission) : 0,
             }, {
                 headers: { Authorization: auth.token }
             });

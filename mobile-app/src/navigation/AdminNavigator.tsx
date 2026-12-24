@@ -67,6 +67,7 @@ import AddressScreen from '../screens/Common/AddressScreen';
 import PanCardScreen from '../screens/Common/PanCardScreen';
 import DeactivateScreen from '../screens/Common/DeactivateScreen';
 import LegalDocumentScreen from '../screens/Legal/LegalDocumentScreen';
+import { AdminEngagementStack } from './EngagementNavigator';
 import PayslipListScreen from '../screens/Common/PayslipListScreen';
 import PayslipViewScreen from '../screens/Common/PayslipViewScreen';
 import EmployeeActivityLogListScreen from '../screens/Common/EmployeeActivityLogListScreen';
@@ -596,6 +597,12 @@ const AdminNavigator = () => {
         name="Settings" 
         component={SettingsStack}
         options={{ headerShown: true }}
+      />
+
+      <Drawer.Screen
+        name="CustomerEngagement"
+        component={AdminEngagementStack}
+        options={{ headerShown: true, title: 'Customer Engagement' }}
       />
       
       {/* Profile Stack */}

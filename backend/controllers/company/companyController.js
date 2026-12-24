@@ -4,6 +4,7 @@ import Report from "../../models/reportModel.js"; // Import Report model
 import RentalPaymentEntry from "../../models/rentalPaymentEntryModel.js"; // Import RentalPaymentEntry model
 import { softDeleteById, restoreById, getTrashListQuery, withRecordStatus, TRASH_SUCCESS_MESSAGE, RESTORE_SUCCESS_MESSAGE } from "../../utils/softDelete.js";
 import { notPaidRecordedInvoiceFilter } from "../../utils/invoiceSendStatusFilter.js";
+import { isActiveContactStatus } from "../../utils/companyMemberUtil.js";
 
 const sanitizeCompanyPayload = (body = {}) => {
     const payload = { ...body };
@@ -22,6 +23,8 @@ const sanitizeCompanyPayload = (body = {}) => {
                 designation: String(person.designation || "").trim(),
                 dob: String(person.dob || "").trim(),
                 canReceiveCreditOtp: Boolean(person.canReceiveCreditOtp),
+                status: ["Active", "Exiting", "Exited"].includes(person.status) ? person.status : undefined,
+                exitedAt: person.exitedAt || undefined,
             }));
     }
     return payload;
@@ -203,9 +206,25 @@ export const updateCompany = async (req, res) => {
             });
         }
 
+        const payload = sanitizeCompanyPayload(req.body);
+        if (Array.isArray(payload.contactPersons)) {
+            payload.contactPersons = payload.contactPersons.map((person) => {
+                const previous = (company.contactPersons || []).find(
+                    (item) =>
+                        String(item.mobile || "").trim() === String(person.mobile || "").trim() ||
+                        String(item.email || "").trim().toLowerCase() === String(person.email || "").trim().toLowerCase()
+                );
+                return {
+                    ...person,
+                    status: person.status || previous?.status || "Active",
+                    exitedAt: person.exitedAt || previous?.exitedAt || null,
+                };
+            });
+        }
+
         const updatedcompany = await companyModel.findByIdAndUpdate(
             companyId,
-            sanitizeCompanyPayload(req.body),
+            payload,
             { new: true, runValidators: true }
         );
 
@@ -287,7 +306,14 @@ export const getCompanyByUser = async (req, res) => {
     try {
         // Assuming user ID is available in req.user._id from authentication middleware
         const userId = req.params.id;
-        const company = await companyModel.find({ "contactPersons.mobile": userId }); // Find company by user ID
+        const companies = await companyModel.find({ "contactPersons.mobile": userId }); // Find company by user ID
+        const company = (companies || []).filter((item) =>
+            (item.contactPersons || []).some(
+                (person) =>
+                    String(person.mobile || "") === String(userId) &&
+                    isActiveContactStatus(person.status)
+            )
+        );
 
         if (!company) {
             return res.status(404).send({

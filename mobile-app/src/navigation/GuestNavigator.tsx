@@ -13,6 +13,7 @@ import LoginScreen from '../screens/Auth/LoginScreen';
 import RegisterScreen from '../screens/Auth/RegisterScreen';
 import ForgotPasswordScreen from '../screens/Auth/ForgotPasswordScreen';
 import LegalDocumentScreen from '../screens/Legal/LegalDocumentScreen';
+import { PublicEngagementScreens } from './EngagementNavigator';
 
 const Tab = createBottomTabNavigator();
 const Stack = createStackNavigator();
@@ -24,6 +25,7 @@ const HomeStack = () => (
       component={HomeScreen}
       options={{ headerShown: false }}
     />
+    {PublicEngagementScreens()}
     <Stack.Screen
       name="LegalDocument"
       component={LegalDocumentScreen}

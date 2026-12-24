@@ -41,8 +41,21 @@ import DeleteIcon from '@mui/icons-material/Delete'; // Import DeleteIcon
 import EditIcon from '@mui/icons-material/Edit'; // Import EditIcon for reassign
 import DownloadIcon from '@mui/icons-material/Download';
 import { compareInvoiceNumbers } from '../../utils/functions';
+import {
+    downloadFirstAvailableCloudPdf,
+    getSalesDocPdfCandidates,
+} from '../../utils/cloudPdfDownload';
+import TrashStatusToggle from '../../components/TrashStatusToggle';
+import TrashActions from '../../components/TrashActions';
+import { buildTrashListUrl, isTrashView } from '../../utils/trashApi';
+import PendingInvoiceAllocator from '../../components/PendingInvoiceAllocator';
+import {
+    fetchAllCompanyPendingInvoices,
+    paymentUpdateUrl,
+    buildPaymentReceiptPayload,
+    invoiceCategoryOf,
+} from '../../utils/pendingInvoices';
 
-const INVOICE_DOWNLOAD_BASE_URL = 'https://pub-ef65b8bdb5974dd191a466c3120cd6b3.r2.dev';
 const PAYMENT_COPY_DOWNLOAD_BASE_URL = 'https://pub-982db31d50054adebd29fa1792b12fb8.r2.dev';
 /** n8n: create/send sales invoice or quotation PDF (same pattern as service). */
 const SALES_INVOICE_N8N_WEBHOOK =
@@ -75,7 +88,7 @@ function paymentCoversGrandTotal(paymentAmt, grandTotal) {
 
 // Row component for each invoice, allowing expansion to show products
 function InvoiceRow(props) {
-    const { invoice, navigate, invoiceType, invoiceCount } = props;
+    const { invoice, navigate, invoiceType, invoiceCount, viewMode, onTrash, onRestore } = props;
     const { auth, userPermissions } = useAuth();
     const [open, setOpen] = useState(false);
     const [openPaymentModal, setOpenPaymentModal] = useState(false); // State for payment modal
@@ -127,6 +140,7 @@ function InvoiceRow(props) {
     const hasPermission = (key) => {
         return userPermissions.some(p => p.key === key && p.actions.includes('edit')) || auth?.user?.role === 1;
     };
+    const canEditSalesDocs = hasPermission("salesInvoice") || Number(auth?.user?.role) === 3;
 
     const handleCancelInvoice = async () => {
         if (!hasPermission("salesInvoice")) {
@@ -164,30 +178,24 @@ function InvoiceRow(props) {
     };
 
     const handleDownloadInvoice = async () => {
-        const candidateUrl =
-            Array.isArray(invoice?.invoiceLink) && invoice.invoiceLink.length > 0
-                ? invoice.invoiceLink[0]
-                : invoice?._id
-                    ? `${INVOICE_DOWNLOAD_BASE_URL}/${invoice._id}`
-                    : null;
-
-        if (!candidateUrl) {
+        if (!invoice?._id) {
             toast.error('Invoice id missing');
             return;
         }
 
         try {
-            const res = await fetch(candidateUrl, { method: 'HEAD' });
-            if (!res.ok) {
-                const msg = 'Already invoice not send please send invoice and download';
-                toast.error(msg);
-                window.alert(msg);
-                return;
-            }
-            window.open(candidateUrl, '_blank', 'noopener,noreferrer');
+            const filename = `${invoiceType === 'quotation' ? 'quotation' : 'invoice'}-${invoice.invoiceNumber || invoice.reference || invoice._id}.pdf`;
+            await downloadFirstAvailableCloudPdf(
+                getSalesDocPdfCandidates(invoice),
+                filename
+            );
+            toast.success(
+                `${invoiceType === 'quotation' ? 'Quotation' : 'Invoice'} downloaded.`
+            );
         } catch (e) {
-            // If HEAD fails (network/CORS), fall back to opening the URL.
-            window.open(candidateUrl, '_blank', 'noopener,noreferrer');
+            const msg = e?.message || 'PDF is not available on cloud yet.';
+            toast.error(msg);
+            window.alert(msg);
         }
     };
 
@@ -293,19 +301,11 @@ function InvoiceRow(props) {
             setPendingAmount(0);
             try {
                 setLoadingPendingInvoices(true);
-                const response = await axios.post(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`,
-                    {
-                        companyId: invoice?.companyId?._id || invoice?.companyId,
-                        invoiceType: 'invoice',
-                        tdsAmount: { $eq: null },
-                        status: { $ne: 'Paid' },
-                        page: 1,
-                        limit: 10000,
-                    },
-                    { headers: { Authorization: auth.token } }
+                const pending = await fetchAllCompanyPendingInvoices(
+                    invoice?.companyId?._id || invoice?.companyId,
+                    auth.token
                 );
-                setCompanyPendingInvoice(response.data?.salesInvoices || []);
+                setCompanyPendingInvoice(pending);
             } catch (err) {
                 console.log(err, 'Api error');
                 setCompanyPendingInvoice([]);
@@ -382,23 +382,11 @@ function InvoiceRow(props) {
                 setPendingAmount(0)
                 try {
                     setLoadingPendingInvoices(true)
-                    let response = await axios.post(
-                        `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`,
-                        {
-                            companyId: invoice?.companyId?._id || invoice?.companyId,
-                            invoiceType: 'invoice',
-                            tdsAmount: { $eq: null },
-                            status: { $ne: "Paid" },
-                            page: 1,
-                            limit: 10000,
-                        },
-                        {
-                            headers: {
-                                Authorization: auth.token,
-                            },
-                        }
+                    const pending = await fetchAllCompanyPendingInvoices(
+                        invoice?.companyId?._id || invoice?.companyId,
+                        auth.token
                     );
-                    setCompanyPendingInvoice(response.data?.salesInvoices || [])
+                    setCompanyPendingInvoice(pending)
                 } catch (err) {
                     console.log(err, "Api error")
                     setCompanyPendingInvoice([])
@@ -441,9 +429,10 @@ function InvoiceRow(props) {
         const isMultiSave = typeof targetInvoiceIdArg === 'string' && amountArg != null;
         try {
             if (isMultiSave) {
-                const payload = buildPaymentPayload(amountArg, amountArg >= (companyPendingInvoice?.find((i) => i._id === targetInvoiceIdArg)?.grandTotal || 0));
+                const pendingInv = companyPendingInvoice?.find((i) => i._id === targetInvoiceIdArg);
+                const payload = buildPaymentPayload(amountArg, amountArg >= (pendingInv?.grandTotal || pendingInv?.totalAmount || 0));
                 await axios.put(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/update/${targetInvoiceIdArg}`,
+                    paymentUpdateUrl(pendingInv || { _id: targetInvoiceIdArg, invoiceCategory: 'Sales' }),
                     payload,
                     { headers: { Authorization: auth.token } }
                 );
@@ -473,37 +462,24 @@ function InvoiceRow(props) {
             handleClosePaymentDetailsModal();
             props.onInvoiceUpdate();
 
-            const allocatedInvoices = (selectedInvoiceIds || []).map((invId) => {
-                const inv = companyPendingInvoice?.find((i) => i._id === invId);
-                return inv ? { invoiceId: inv._id, amount: Number(inv?.grandTotal || 0), invoiceDate: inv?.invoiceDate, grandTotal: inv?.grandTotal } : null;
-            }).filter(Boolean);
+            const n8nPayload = buildPaymentReceiptPayload({
+                invoice: { ...invoice, invoiceCategory: invoiceCategoryOf({ ...invoice, invoiceCategory: 'Sales' }) },
+                paymentForm,
+                currentInvoicePayment,
+                selectedInvoiceIds,
+                pendingInvoices: companyPendingInvoice,
+            });
 
-            const n8nPayload = {
-                invoiceId: invoice._id,
-                invoice: {
-                    _id: invoice._id,
-                    grandTotal: invoice.grandTotal,
-                    invoiceDate: invoice.invoiceDate,
-                    companyId: invoice.companyId,
-                    invoiceNumber: invoice.invoiceNumber,
-                },
-                payment: {
-                    modeOfPayment: paymentForm.modeOfPayment,
-                    paymentAmount: Number(paymentForm.paymentAmount) || 0,
-                    bankName: paymentForm.bankName,
-                    transactionDetails: paymentForm.transactionDetails,
-                    chequeDate: paymentForm.chequeDate,
-                    transferDate: paymentForm.transferDate,
-                    companyNamePayment: paymentForm.companyNamePayment,
-                    paymentContactEmails: [...new Set((paymentForm.paymentContactEmails || []).map((e) => String(e || '').trim()).filter(Boolean))],
-                    otherPaymentMode: paymentForm.otherPaymentMode,
-                    paymentAmountType: paymentForm.paymentAmountType,
-                    currentInvoicePayment: currentInvoicePayment,
-                },
-                allocatedToInvoices: allocatedInvoices,
-            };
-
-            toast.success('Payment updated.');
+            try {
+                await axios.post(
+                    'https://n8n.nicknameinfo.net/webhook/fb83e945-2e49-4a73-acce-fd08632ef1a8',
+                    n8nPayload
+                );
+                toast.success('Payment updated (ack sent).');
+            } catch (webhookError) {
+                console.error('n8n webhook error:', webhookError);
+                toast.error(webhookError?.message || 'Payment updated, but ack failed.');
+            }
         } catch (error) {
             console.error('Error updating payment details:', error);
         }
@@ -861,7 +837,9 @@ function InvoiceRow(props) {
                     </Box>
                 </TableCell>
                 <TableCell>
-                    {hasPermission("salesInvoice") ? <Button variant="outlined" size="small" sx={{ mr: 1 }} onClick={handleEdit}>Edit</Button> : null}
+                    {!isTrashView(viewMode) ? (
+                    <>
+                    {canEditSalesDocs ? <Button variant="outlined" size="small" sx={{ mr: 1 }} onClick={handleEdit}>Edit</Button> : null}
                     <Button
                         variant="outlined"
                         size="small"
@@ -910,7 +888,9 @@ function InvoiceRow(props) {
                             Cancel
                         </Button>
                     ) : null}
-                    {invoice.companyId && (
+                    </>
+                    ) : null}
+                    {invoice.companyId && !isTrashView(viewMode) && (
                         <Button
                             variant="outlined"
                             size="small"
@@ -920,6 +900,12 @@ function InvoiceRow(props) {
                            Petrol Form
                         </Button>
                     )}
+                    <TrashActions
+                        viewMode={viewMode}
+                        showEdit={false}
+                        onTrash={() => onTrash?.(invoice._id)}
+                        onRestore={() => onRestore?.(invoice._id)}
+                    />
                 </TableCell>
             </TableRow>
             <TableRow>
@@ -1176,15 +1162,6 @@ function InvoiceRow(props) {
                                 onChange={handlePaymentFormChange}
                                 size="small"
                             />
-                            <TextField
-                                fullWidth
-                                margin="normal"
-                                label="Company Name"
-                                name="companyNamePayment"
-                                value={paymentForm.companyNamePayment}
-                                onChange={handlePaymentFormChange}
-                                size="small"
-                            />
                         </>
                     )}
                     {paymentForm.modeOfPayment === 'BANK TRANSFER' && (
@@ -1218,15 +1195,6 @@ function InvoiceRow(props) {
                                 onChange={handlePaymentFormChange}
                                 size="small"
                             />
-                            <TextField
-                                fullWidth
-                                margin="normal"
-                                label="Company Name"
-                                name="companyNamePayment"
-                                value={paymentForm.companyNamePayment}
-                                onChange={handlePaymentFormChange}
-                                size="small"
-                            />
                         </>
                     )}
                     {paymentForm.modeOfPayment === 'UPI' && (
@@ -1237,15 +1205,6 @@ function InvoiceRow(props) {
                                 label="UPI ID"
                                 name="transactionDetails"
                                 value={paymentForm.transactionDetails}
-                                onChange={handlePaymentFormChange}
-                                size="small"
-                            />
-                            <TextField
-                                fullWidth
-                                margin="normal"
-                                label="Company Name"
-                                name="companyNamePayment"
-                                value={paymentForm.companyNamePayment}
                                 onChange={handlePaymentFormChange}
                                 size="small"
                             />
@@ -1303,48 +1262,14 @@ function InvoiceRow(props) {
                                     )}
                                 </>
                             )}
-                            <FormControl fullWidth margin="normal" size="small">
-                                <InputLabel id="select-pending-invoices-label" shrink>Select Pending Invoices</InputLabel>
-                                <Box sx={{ mt: 1, maxHeight: 220, overflow: 'auto', border: '1px solid #ccc', borderRadius: 1, p: 1, minHeight: 56 }}>
-                                    {loadingPendingInvoices ? (
-                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, py: 2 }}>
-                                            <CircularProgress size={22} />
-                                            <Typography variant="body2" color="text.secondary">Loading pending invoices...</Typography>
-                                        </Box>
-                                    ) : (
-                                        companyPendingInvoice
-                                            ?.filter((pendingInv) => pendingInv._id !== invoice._id)
-                                            .map((pendingInv) => {
-                                                const invAmount = Number(pendingInv?.grandTotal || 0);
-                                                const canSelect = invAmount <= remainingToAllocate || selectedInvoiceIds.includes(pendingInv._id);
-                                                return (
-                                                    <Box
-                                                        key={pendingInv._id}
-                                                        onClick={() => canSelect && togglePendingInvoiceSelection(pendingInv)}
-                                                        sx={{
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            gap: 1,
-                                                            py: 0.5,
-                                                            px: 1,
-                                                            cursor: canSelect ? 'pointer' : 'not-allowed',
-                                                            bgcolor: selectedInvoiceIds.includes(pendingInv._id) ? 'action.selected' : 'transparent',
-                                                            borderRadius: 1,
-                                                        }}
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={selectedInvoiceIds.includes(pendingInv._id)}
-                                                            onChange={() => {}}
-                                                            disabled={!canSelect}
-                                                        />
-                                                        <span>{new Date(pendingInv.invoiceDate).toLocaleDateString()} - Rs {pendingInv?.grandTotal}</span>
-                                                    </Box>
-                                                );
-                                            })
-                                    )}
-                                </Box>
-                            </FormControl>
+                            <PendingInvoiceAllocator
+                                loading={loadingPendingInvoices}
+                                invoices={companyPendingInvoice}
+                                currentInvoiceId={invoice._id}
+                                selectedInvoiceIds={selectedInvoiceIds}
+                                remainingToAllocate={remainingToAllocate}
+                                onToggle={togglePendingInvoiceSelection}
+                            />
                         </>
                     )}
 
@@ -1438,6 +1363,7 @@ const SalesInvoiceList = (props) => {
     const [page, setPage] = useState(0); // Pagination state
     const [rowsPerPage, setRowsPerPage] = useState(10); // Pagination state
     const [listTab, setListTab] = useState(0); // 0 = Active, 1 = Cancelled
+    const [viewMode, setViewMode] = useState('active');
     const { auth, userPermissions } = useAuth();
     const navigate = useNavigate(); // Initialize useNavigate
 
@@ -1476,7 +1402,7 @@ const SalesInvoiceList = (props) => {
             let response;
             if (auth?.user?.role === 3) {
                 response = await axios.post(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/assignedTo/${auth?.user?._id}/${props?.invoice}`,
+                    buildTrashListUrl(`${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/assignedTo/${auth?.user?._id}/${props?.invoice}`, viewMode),
                     {},
                     {
                         headers: {
@@ -1487,12 +1413,12 @@ const SalesInvoiceList = (props) => {
             } else {
                 // For 'all' invoices, the backend now expects filters in the request body. Use high limit so all records load (client-side pagination).
                 response = await axios.post(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`,
+                    buildTrashListUrl(`${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/all`, viewMode),
                     {
                         invoiceType: props?.invoice,
                         // includeCancelled: backend must not strip Cancelled when rewriting $ne/$nin Paid filters.
                         includeCancelled: true,
-                        ...(props?.invoice === 'invoice'
+                        ...(props?.invoice === 'invoice' && !isTrashView(viewMode)
                             ? { tdsAmount: { $eq: null }, status: { $ne: 'Paid' } }
                             : {}),
                         page: 1,
@@ -1582,7 +1508,7 @@ const SalesInvoiceList = (props) => {
     useEffect(() => {
         fetchInvoices();
         fetchUsers();
-    }, [auth.token, props?.invoice]);
+    }, [auth.token, props?.invoice, viewMode]);
 
     // Filter invoices based on filters + search term
     const filteredInvoices = useMemo(() => {
@@ -1631,6 +1557,31 @@ const SalesInvoiceList = (props) => {
         fetchInvoices();
     };
 
+    const handleTrashInvoice = async (id) => {
+        if (!window.confirm('Move this record to trash?')) return;
+        try {
+            await axios.delete(`${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/delete/${id}`, {
+                headers: { Authorization: auth.token },
+            });
+            toast.success('Moved to trash');
+            fetchInvoices();
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to move to trash');
+        }
+    };
+
+    const handleRestoreInvoice = async (id) => {
+        try {
+            await axios.post(`${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/restore/${id}`, {}, {
+                headers: { Authorization: auth.token },
+            });
+            toast.success('Restored from trash');
+            fetchInvoices();
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to restore');
+        }
+    };
+
     // Reset page to 0 when search term or filters change
     useEffect(() => {
         setPage(0);
@@ -1677,6 +1628,7 @@ const SalesInvoiceList = (props) => {
                 </Button>
             </div>
             {/* Filters + Search */}
+            <TrashStatusToggle viewMode={viewMode} onChange={setViewMode} />
 
             <>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2,width: '95%' }}>
@@ -1791,7 +1743,11 @@ const SalesInvoiceList = (props) => {
                                 {displayedInvoices?.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={9} align="center" sx={{ py: 3, color: 'text.secondary' }}>
-                                            {listTab === 1 ? "No cancelled invoices found." : "No active invoices found."}
+                                            {isTrashView(viewMode)
+                                                ? "No trashed invoices found."
+                                                : listTab === 1
+                                                  ? "No cancelled invoices found."
+                                                  : "No active invoices found."}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
@@ -1806,6 +1762,9 @@ const SalesInvoiceList = (props) => {
                                                 invoiceType={props?.invoice}
                                                 invoiceCount={invoiceCount}
                                                 users={users}
+                                                viewMode={viewMode}
+                                                onTrash={handleTrashInvoice}
+                                                onRestore={handleRestoreInvoice}
                                             />
                                         ))
                                 )}

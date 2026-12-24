@@ -4,7 +4,7 @@ import userModel from "../../models/userModel.js";
 export const updateDetailsController = async (req, res) => {
     try {
         // Destructure all potential fields from req.body, including _id for identification
-        const { _id, name, email, phone, address, commission, pan, isCommissionEnabled, commissionCategorys, department } = req.body;
+        const { _id, name, email, phone, address, commission, pan, isCommissionEnabled, commissionCategorys, department, serviceDeliveryAddresses } = req.body;
 
         // Find the user by _id
         const user = await userModel.findById(_id);
@@ -31,6 +31,11 @@ export const updateDetailsController = async (req, res) => {
         }
         if (address !== undefined) {
             updateFields.address = address;
+        }
+        if (serviceDeliveryAddresses !== undefined) {
+            updateFields.serviceDeliveryAddresses = Array.isArray(serviceDeliveryAddresses)
+                ? serviceDeliveryAddresses
+                : [];
         }
         if (commission !== undefined) {
             updateFields.commission = commission;

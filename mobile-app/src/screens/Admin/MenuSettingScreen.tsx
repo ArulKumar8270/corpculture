@@ -119,6 +119,19 @@ const menuStructure = [
       { name: 'Gift', key: 'otherSettingsGift', permissions: ['view', 'add', 'edit', 'delete'] },
     ],
   },
+  {
+    name: 'Customer Engagement',
+    key: 'customerEngagement',
+    permissions: ['view'],
+    subItems: [
+      { name: 'Company QR', key: 'otherSettingsCompanyQr', permissions: ['view', 'add', 'edit'] },
+      { name: 'QR Complaints', key: 'otherSettingsQrComplaints', permissions: ['view', 'edit'] },
+      { name: 'Notice Board', key: 'otherSettingsNoticeBoard', permissions: ['view', 'add', 'edit', 'delete'] },
+      { name: 'Customer Notices', key: 'otherSettingsCustomerNotices', permissions: ['view', 'add', 'edit'] },
+      { name: 'Birthday Messages', key: 'otherSettingsBirthday', permissions: ['view', 'edit'] },
+      { name: 'Video Service', key: 'otherSettingsVideoService', permissions: ['view', 'edit'] },
+    ],
+  },
 ];
 
 const MenuSettingScreen = () => {

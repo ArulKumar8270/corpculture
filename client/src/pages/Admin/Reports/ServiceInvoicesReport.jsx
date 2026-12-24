@@ -40,6 +40,12 @@ import { buildTrashListUrl, restoreFromTrash, isTrashView } from '../../../utils
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver'; // Import saveAs from file-saver
 import { collectSignedCopyDownloadCandidates } from '../../../utils/functions';
+import PendingInvoiceAllocator from '../../../components/PendingInvoiceAllocator';
+import {
+    fetchAllCompanyPendingInvoices,
+    paymentUpdateUrl,
+    buildPaymentReceiptPayload,
+} from '../../../utils/pendingInvoices';
 
 const INVOICE_DOWNLOAD_BASE_URL = 'https://pub-ef65b8bdb5974dd191a466c3120cd6b3.r2.dev';
 const PAYMENT_COPY_DOWNLOAD_BASE_URL = 'https://pub-982db31d50054adebd29fa1792b12fb8.r2.dev';
@@ -616,19 +622,11 @@ const ServiceInvoicesReport = (props) => {
             setBalanceAmount(bal);
             setPendingAmount(0);
             try {
-                const response = await axios.post(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/service-invoice/all`,
-                    {
-                        companyId: invoice?.companyId?._id || invoice?.companyId,
-                        invoiceType: 'invoice',
-                        tdsAmount: { $eq: null },
-                        status: { $ne: 'Paid' },
-                        page: 1,
-                        limit: 10000,
-                    },
-                    { headers: { Authorization: auth.token } }
+                const pending = await fetchAllCompanyPendingInvoices(
+                    invoice?.companyId?._id || invoice?.companyId,
+                    auth.token
                 );
-                setCompanyPendingInvoice(response.data?.serviceInvoices || []);
+                setCompanyPendingInvoice(pending);
             } catch (err) {
                 console.log(err, 'Api error');
                 setCompanyPendingInvoice([]);
@@ -682,19 +680,11 @@ const ServiceInvoicesReport = (props) => {
                 setBalanceAmount(bal);
                 setPendingAmount(0);
                 try {
-                    const response = await axios.post(
-                        `${import.meta.env.VITE_SERVER_URL}/api/v1/service-invoice/all`,
-                        {
-                            companyId: paymentInvoice?.companyId?._id || paymentInvoice?.companyId,
-                            invoiceType: 'invoice',
-                            tdsAmount: { $eq: null },
-                            status: { $ne: 'Paid' },
-                            page: 1,
-                            limit: 10000,
-                        },
-                        { headers: { Authorization: auth.token } }
+                    const pending = await fetchAllCompanyPendingInvoices(
+                        paymentInvoice?.companyId?._id || paymentInvoice?.companyId,
+                        auth.token
                     );
-                    setCompanyPendingInvoice(response.data?.serviceInvoices || []);
+                    setCompanyPendingInvoice(pending);
                 } catch (err) {
                     console.log(err, 'Api error');
                 }
@@ -742,7 +732,7 @@ const ServiceInvoicesReport = (props) => {
                     amountArg >= (Number(pendingInv?.grandTotal) || 0)
                 );
                 await axios.put(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/service-invoice/update/${targetInvoiceIdArg}`,
+                    paymentUpdateUrl(pendingInv || { _id: targetInvoiceIdArg, invoiceCategory: 'Service' }),
                     payload,
                     { headers: { Authorization: auth.token } }
                 );
@@ -771,46 +761,13 @@ const ServiceInvoicesReport = (props) => {
                 await handleSavePaymentDetails(invId, amt);
             }
 
-            const allocatedInvoices = (selectedInvoiceIds || [])
-                .map((invId) => {
-                    const pInv = companyPendingInvoice?.find((i) => i._id === invId);
-                    return pInv
-                        ? {
-                              invoiceId: pInv._id,
-                              amount: Number(pInv?.grandTotal || 0),
-                              invoiceDate: pInv?.invoiceDate,
-                              grandTotal: pInv?.grandTotal,
-                          }
-                        : null;
-                })
-                .filter(Boolean);
-
-            const n8nPayload = {
-                invoiceId: inv._id,
-                invoice: {
-                    _id: inv._id,
-                    grandTotal: inv.grandTotal,
-                    invoiceDate: inv.invoiceDate,
-                    companyId: inv.companyId,
-                    invoiceNumber: inv.invoiceNumber,
-                },
-                payment: {
-                    modeOfPayment: paymentForm.modeOfPayment,
-                    paymentAmount: Number(paymentForm.paymentAmount) || 0,
-                    bankName: paymentForm.bankName,
-                    transactionDetails: paymentForm.transactionDetails,
-                    chequeDate: paymentForm.chequeDate,
-                    transferDate: paymentForm.transferDate,
-                    companyNamePayment: paymentForm.companyNamePayment,
-                    paymentContactEmails: [
-                        ...new Set((paymentForm.paymentContactEmails || []).map((e) => String(e || '').trim()).filter(Boolean)),
-                    ],
-                    otherPaymentMode: paymentForm.otherPaymentMode,
-                    paymentAmountType: paymentForm.paymentAmountType,
-                    currentInvoicePayment,
-                },
-                allocatedToInvoices: allocatedInvoices,
-            };
+            const n8nPayload = buildPaymentReceiptPayload({
+                invoice: { ...inv, invoiceCategory: 'Service' },
+                paymentForm,
+                currentInvoicePayment,
+                selectedInvoiceIds,
+                pendingInvoices: companyPendingInvoice,
+            });
 
             try {
                 await axios.post(
@@ -1281,15 +1238,6 @@ const ServiceInvoicesReport = (props) => {
                                             onChange={handlePaymentFormChange}
                                             size="small"
                                         />
-                                        <TextField
-                                            fullWidth
-                                            margin="normal"
-                                            label="Company Name"
-                                            name="companyNamePayment"
-                                            value={paymentForm.companyNamePayment}
-                                            onChange={handlePaymentFormChange}
-                                            size="small"
-                                        />
                                     </>
                                 )}
                                 {paymentForm.modeOfPayment === 'BANK TRANSFER' && (
@@ -1323,15 +1271,6 @@ const ServiceInvoicesReport = (props) => {
                                             onChange={handlePaymentFormChange}
                                             size="small"
                                         />
-                                        <TextField
-                                            fullWidth
-                                            margin="normal"
-                                            label="Company Name"
-                                            name="companyNamePayment"
-                                            value={paymentForm.companyNamePayment}
-                                            onChange={handlePaymentFormChange}
-                                            size="small"
-                                        />
                                     </>
                                 )}
                                 {paymentForm.modeOfPayment === 'UPI' && (
@@ -1342,15 +1281,6 @@ const ServiceInvoicesReport = (props) => {
                                             label="UPI ID"
                                             name="transactionDetails"
                                             value={paymentForm.transactionDetails}
-                                            onChange={handlePaymentFormChange}
-                                            size="small"
-                                        />
-                                        <TextField
-                                            fullWidth
-                                            margin="normal"
-                                            label="Company Name"
-                                            name="companyNamePayment"
-                                            value={paymentForm.companyNamePayment}
                                             onChange={handlePaymentFormChange}
                                             size="small"
                                         />
@@ -1404,49 +1334,14 @@ const ServiceInvoicesReport = (props) => {
                                         {remainingToAllocate === 0 && selectedInvoiceIds.length > 0 && (
                                             <p style={{ color: 'green' }}>Amount fully allocated.</p>
                                         )}
-                                        <FormControl fullWidth margin="normal" size="small">
-                                            <InputLabel id="report-select-pending-invoices-label" shrink>
-                                                Select Pending Invoices
-                                            </InputLabel>
-                                            <Box sx={{ mt: 1, maxHeight: 220, overflow: 'auto', border: '1px solid #ccc', borderRadius: 1, p: 1 }}>
-                                                {companyPendingInvoice
-                                                    ?.filter((pendingInv) => pendingInv._id !== paymentInvoice._id)
-                                                    .map((pendingInv) => {
-                                                        const invAmount = Number(pendingInv?.grandTotal || 0);
-                                                        const canSelect =
-                                                            invAmount <= remainingToAllocate || selectedInvoiceIds.includes(pendingInv._id);
-                                                        return (
-                                                            <Box
-                                                                key={pendingInv._id}
-                                                                onClick={() => canSelect && togglePendingInvoiceSelection(pendingInv)}
-                                                                sx={{
-                                                                    display: 'flex',
-                                                                    alignItems: 'center',
-                                                                    gap: 1,
-                                                                    py: 0.5,
-                                                                    px: 1,
-                                                                    cursor: canSelect ? 'pointer' : 'not-allowed',
-                                                                    bgcolor: selectedInvoiceIds.includes(pendingInv._id)
-                                                                        ? 'action.selected'
-                                                                        : 'transparent',
-                                                                    borderRadius: 1,
-                                                                }}
-                                                            >
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={selectedInvoiceIds.includes(pendingInv._id)}
-                                                                    onChange={() => {}}
-                                                                    disabled={!canSelect}
-                                                                />
-                                                                <span>
-                                                                    {new Date(pendingInv.invoiceDate).toLocaleDateString()} - Rs{' '}
-                                                                    {pendingInv?.grandTotal}
-                                                                </span>
-                                                            </Box>
-                                                        );
-                                                    })}
-                                            </Box>
-                                        </FormControl>
+                                        <PendingInvoiceAllocator
+                                            loading={false}
+                                            invoices={companyPendingInvoice}
+                                            currentInvoiceId={paymentInvoice._id}
+                                            selectedInvoiceIds={selectedInvoiceIds}
+                                            remainingToAllocate={remainingToAllocate}
+                                            onToggle={togglePendingInvoiceSelection}
+                                        />
                                     </>
                                 )}
 

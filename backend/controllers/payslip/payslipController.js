@@ -1,6 +1,7 @@
 import Payslip from "../../models/payslipModel.js";
 import Employee from "../../models/employeeModel.js";
 import { softDeleteById, restoreById, getTrashListQuery, mapWithRecordStatus, TRASH_SUCCESS_MESSAGE, RESTORE_SUCCESS_MESSAGE } from "../../utils/softDelete.js";
+import { computeLopAmount, normalizePayslipMoney, roundMoney } from "../../utils/payslipCalc.js";
 
 function buildPayslipFieldsFromBody(body, employee) {
     const earnings = body.earnings && typeof body.earnings === "object" ? body.earnings : {};
@@ -18,16 +19,21 @@ function buildPayslipFieldsFromBody(body, employee) {
         paidDays: Number(body.paidDays) || 0,
         lopDays: Number(body.lopDays) || 0,
         earnings: {
-            basic: Number(earnings.basic) || 0,
-            petrolAllowance: Number(earnings.petrolAllowance) || 0,
-            bikeAllowance: Number(earnings.bikeAllowance) || 0,
-            byBenefit: Number(earnings.byBenefit) || 0,
-            foodAllowance: Number(earnings.foodAllowance) || 0,
-            incentives: Number(earnings.incentives) || 0,
+            basic: roundMoney(earnings.basic),
+            petrolAllowance: roundMoney(earnings.petrolAllowance),
+            bikeAllowance: roundMoney(earnings.bikeAllowance),
+            byBenefit: roundMoney(earnings.byBenefit),
+            foodAllowance: roundMoney(earnings.foodAllowance),
+            incentives: roundMoney(earnings.incentives),
         },
         deductions: {
-            taxPayable: Number(deductions.taxPayable) || 0,
-            advanceAmount: Number(deductions.advanceAmount) || 0,
+            taxPayable: roundMoney(deductions.taxPayable),
+            advanceAmount: roundMoney(deductions.advanceAmount),
+            lopAmount: computeLopAmount({
+                basic: earnings.basic,
+                paidDays: body.paidDays,
+                lopDays: body.lopDays,
+            }),
         },
         ratings: {
             timing: Number(ratings.timing) || 0,
@@ -66,9 +72,10 @@ export const createPayslipController = async (req, res) => {
 
         const payslip = await Payslip.create(payload);
         const doc = await Payslip.findById(payslip._id).lean();
-        doc.grossEarnings = (doc.earnings?.basic || 0) + (doc.earnings?.petrolAllowance || 0) + (doc.earnings?.bikeAllowance || 0) + (doc.earnings?.byBenefit || 0) + (doc.earnings?.foodAllowance || 0) + (doc.earnings?.incentives || 0);
-        doc.totalDeductions = (doc.deductions?.taxPayable || 0) + (doc.deductions?.advanceAmount || 0);
-        doc.netPay = doc.grossEarnings - doc.totalDeductions;
+        const normalized = normalizePayslip(doc);
+        doc.grossEarnings = normalized.grossEarnings;
+        doc.totalDeductions = normalized.totalDeductions;
+        doc.netPay = normalized.netPay;
 
         res.status(201).send({ success: true, payslip: doc });
     } catch (error) {
@@ -181,23 +188,18 @@ export const getMyPayslipsController = async (req, res) => {
 const EARNINGS_KEYS = ["basic", "petrolAllowance", "bikeAllowance", "byBenefit", "foodAllowance", "incentives"];
 
 function normalizePayslip(p) {
-    const rawE = p.earnings || {};
-    const earnings = {};
-    EARNINGS_KEYS.forEach((k) => { earnings[k] = Number(rawE[k]) || 0; });
-    const rawD = p.deductions || {};
-    const deductions = {
-        taxPayable: Number(rawD.taxPayable) || 0,
-        advanceAmount: Number(rawD.advanceAmount) || 0,
-    };
-    const gross = EARNINGS_KEYS.reduce((s, k) => s + (earnings[k] || 0), 0);
-    const ded = (deductions.taxPayable || 0) + (deductions.advanceAmount || 0);
+    const money = normalizePayslipMoney(p);
+    const earnings = money.earnings;
+    const deductions = money.deductions;
+    const gross = roundMoney(EARNINGS_KEYS.reduce((s, k) => s + (earnings[k] || 0), 0));
+    const ded = roundMoney((deductions.taxPayable || 0) + (deductions.advanceAmount || 0) + (deductions.lopAmount || 0));
     return {
         ...p,
         earnings,
         deductions,
         grossEarnings: gross,
         totalDeductions: ded,
-        netPay: gross - ded,
+        netPay: roundMoney(gross - ded),
     };
 }
 

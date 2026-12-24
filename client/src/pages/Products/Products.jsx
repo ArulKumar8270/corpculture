@@ -29,10 +29,8 @@ const Products = () => {
     const [wishlistItems, setWishlistItems] = useState([]);
     const [categories, setCategories] = useState([]);
     const [visibleCount, setVisibleCount] = useState(PRODUCTS_PER_BATCH);
-    const [filterHeight, setFilterHeight] = useState(null);
 
     const sentinelRef = useRef(null);
-    const filterRef = useRef(null);
     const listScrollRef = useRef(null);
     const loadingMoreRef = useRef(false);
     const productsLengthRef = useRef(0);
@@ -67,25 +65,27 @@ const Products = () => {
         fetchCategories();
     }, []);
 
-    // Keep products panel max-height in sync with filter sidebar height
     useEffect(() => {
-        const el = filterRef.current;
-        if (!el) return;
-
-        const syncHeight = () => {
-            const height = Math.ceil(el.getBoundingClientRect().height);
-            setFilterHeight(height > 0 ? height : null);
+        const syncHeaderHeight = () => {
+            const header = document.querySelector("header");
+            const height = Math.ceil(header?.getBoundingClientRect().height || 68);
+            document.documentElement.style.setProperty(
+                "--store-header-h",
+                `${height}px`
+            );
         };
 
-        syncHeight();
-        const observer = new ResizeObserver(syncHeight);
-        observer.observe(el);
-        window.addEventListener("resize", syncHeight);
+        syncHeaderHeight();
+        window.addEventListener("resize", syncHeaderHeight);
+        const header = document.querySelector("header");
+        const observer = header ? new ResizeObserver(syncHeaderHeight) : null;
+        if (header && observer) observer.observe(header);
+
         return () => {
-            observer.disconnect();
-            window.removeEventListener("resize", syncHeight);
+            window.removeEventListener("resize", syncHeaderHeight);
+            observer?.disconnect();
         };
-    }, [categories, loading]);
+    }, []);
 
     const fetchCategories = async () => {
         try {
@@ -180,7 +180,7 @@ const Products = () => {
         auth?.token && !isAdmin && fetchWishlistItems();
     }, [auth?.token, isAdmin]);
 
-    // Infinite scroll inside the products panel (root = list when height-matched)
+    // Infinite scroll inside the products panel on desktop, otherwise the page
     useEffect(() => {
         if (loading || !hasMore) return;
 
@@ -188,7 +188,7 @@ const Products = () => {
         if (!node) return;
 
         const root =
-            filterHeight && listScrollRef.current
+            typeof window !== "undefined" && window.innerWidth >= 640
                 ? listScrollRef.current
                 : null;
 
@@ -203,15 +203,25 @@ const Products = () => {
 
         observer.observe(node);
         return () => observer.disconnect();
-    }, [loading, hasMore, loadMore, filterHeight]);
+    }, [loading, hasMore, loadMore, visibleCount]);
+
+    // If the first batch does not fill the products panel, load the next batch
+    useEffect(() => {
+        if (loading || !hasMore) return;
+        const list = listScrollRef.current;
+        if (!list) return;
+        if (window.innerWidth >= 640 && list.scrollHeight <= list.clientHeight + 200) {
+            loadMore();
+        }
+    }, [loading, hasMore, loadMore, visibleCount, products.length]);
 
     return (
         <>
             <SeoData title="All Products | Corpculture" />
 
-            <main className="w-full pt-2 pb-5 sm:mt-0 min-h-screen bg-gradient-to-br from-[#e6fbff] to-[#f7fafd]">
+            <main className="w-full pt-2 pb-3 sm:mt-0 sm:h-[calc(100dvh-var(--store-header-h,4.25rem))] sm:overflow-hidden sm:flex sm:flex-col bg-gradient-to-br from-[#e6fbff] to-[#f7fafd]">
                 {category && (
-                    <div className="mx-3 mt-2 sm:mx-3 bg-white rounded-xl shadow border border-[#e6fbff] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="mx-3 mt-2 sm:mx-3 shrink-0 bg-white rounded-xl shadow border border-[#e6fbff] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                         <p className="text-gray-700">
                             Showing products in{" "}
                             <span className="font-semibold text-[#019ee3]">{category}</span>
@@ -224,9 +234,8 @@ const Products = () => {
                         </Link>
                     </div>
                 )}
-                <div className="flex gap-3 mt-2 sm:mt-2 sm:mx-3 m-auto items-start">
+                <div className="flex gap-3 mt-2 sm:mt-2 sm:mx-3 items-stretch min-h-0 sm:flex-1">
                     <SideFilter
-                        ref={filterRef}
                         price={price}
                         category={category}
                         ratings={ratings}
@@ -238,12 +247,7 @@ const Products = () => {
 
                     <div
                         ref={listScrollRef}
-                        className="flex-1 relative sm:overflow-y-auto sm:overscroll-contain"
-                        style={
-                            filterHeight
-                                ? { maxHeight: `${filterHeight}px` }
-                                : undefined
-                        }
+                        className="flex-1 relative min-w-0 min-h-0 sm:overflow-y-auto sm:overflow-x-hidden sm:overscroll-contain"
                     >
                         {!loading && products?.length === 0 && (
                             <div className="flex flex-col items-center justify-start gap-3 bg-white shadow-xl rounded-2xl p-6 sm:p-16 border border-[#e6fbff] h-full">
@@ -277,7 +281,7 @@ const Products = () => {
                                         Showing {visibleProducts.length} of{" "}
                                         {products.length} products
                                     </div>
-                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-4 w-full place-content-start pb-4 bg-[#f7fafd] rounded-b-2xl">
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 w-full min-w-0 [&>*]:min-w-0 place-content-start pb-4 bg-[#f7fafd] rounded-b-2xl">
                                         {visibleProducts.map((product) => (
                                             <Product
                                                 key={product._id}

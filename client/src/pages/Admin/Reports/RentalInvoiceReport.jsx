@@ -41,6 +41,12 @@ import {
     canMoveRentalInvoiceToOverallReport,
     getRentalInvoiceOverallReportStatus,
 } from '../../../utils/rentalQuotationMoveGate';
+import PendingInvoiceAllocator from '../../../components/PendingInvoiceAllocator';
+import {
+    fetchAllCompanyPendingInvoices,
+    paymentUpdateUrl,
+    buildPaymentReceiptPayload,
+} from '../../../utils/pendingInvoices';
 
 const RENTAL_INVOICE_DOWNLOAD_BASE_URL = 'https://pub-bcab85dac0c64221ba6b6a756f991c46.r2.dev';
 const PAYMENT_COPY_DOWNLOAD_BASE_URL = 'https://pub-982db31d50054adebd29fa1792b12fb8.r2.dev';
@@ -667,18 +673,11 @@ const RentalInvoiceReport = (props) => {
             setBalanceAmount(initialPay - grand);
             setPendingAmount(0);
             try {
-                const response = await axios.post(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/rental-payment/all/`,
-                    {
-                        companyId: invoice?.companyId?._id || invoice?.companyId,
-                        tdsAmount: { $eq: null },
-                        status: { $ne: 'Paid' },
-                        page: 1,
-                        limit: 10000,
-                    },
-                    { headers: { Authorization: auth.token } }
+                const pending = await fetchAllCompanyPendingInvoices(
+                    invoice?.companyId?._id || invoice?.companyId,
+                    auth.token
                 );
-                setCompanyPendingInvoice(response.data?.entries || []);
+                setCompanyPendingInvoice(pending);
             } catch (err) {
                 console.log(err, 'Api error');
                 setCompanyPendingInvoice([]);
@@ -733,21 +732,13 @@ const RentalInvoiceReport = (props) => {
                 setBalanceAmount(numVal - grand);
                 setPendingAmount(0);
                 try {
-                    const response = await axios.post(
-                        `${import.meta.env.VITE_SERVER_URL}/api/v1/rental-payment/all/`,
-                        {
-                            companyId:
-                                paymentInvoice?.companyId?._id ||
-                                paymentInvoice?.companyId ||
-                                paymentForm?.companyId,
-                            tdsAmount: { $eq: null },
-                            status: { $ne: 'Paid' },
-                            page: 1,
-                            limit: 10000,
-                        },
-                        { headers: { Authorization: auth.token } }
+                    const pending = await fetchAllCompanyPendingInvoices(
+                        paymentInvoice?.companyId?._id ||
+                            paymentInvoice?.companyId ||
+                            paymentForm?.companyId,
+                        auth.token
                     );
-                    setCompanyPendingInvoice(response.data?.entries || []);
+                    setCompanyPendingInvoice(pending);
                 } catch (err) {
                     console.log(err, 'Api error');
                 }
@@ -800,7 +791,7 @@ const RentalInvoiceReport = (props) => {
                     throw new Error(gate.message);
                 }
                 await axios.put(
-                    `${import.meta.env.VITE_SERVER_URL}/api/v1/rental-payment/${targetInvoiceIdArg}`,
+                    paymentUpdateUrl(pendingInv || { _id: targetInvoiceIdArg, invoiceCategory: 'Rental' }),
                     payload,
                     { headers: { Authorization: auth.token } }
                 );
@@ -839,48 +830,13 @@ const RentalInvoiceReport = (props) => {
                 await handleSavePaymentDetails(invId, amt);
             }
 
-            const allocatedInvoices = (selectedInvoiceIds || [])
-                .map((invId) => {
-                    const pInv = companyPendingInvoice?.find((i) => i._id === invId);
-                    if (!pInv) return null;
-                    const d = pInv.invoiceDate || pInv.entryDate || pInv.createdAt;
-                    return {
-                        invoiceId: pInv._id,
-                        amount: Number(pInv?.grandTotal || 0),
-                        invoiceDate: d,
-                        grandTotal: pInv?.grandTotal,
-                    };
-                })
-                .filter(Boolean);
-
-            const invDate = inv.invoiceDate || inv.entryDate || inv.createdAt;
-
-            const n8nPayload = {
-                invoiceId: inv._id,
-                invoice: {
-                    _id: inv._id,
-                    grandTotal: inv.grandTotal,
-                    invoiceDate: invDate,
-                    companyId: inv.companyId,
-                    invoiceNumber: inv.invoiceNumber,
-                },
-                payment: {
-                    modeOfPayment: paymentForm.modeOfPayment,
-                    paymentAmount: Number(paymentForm.paymentAmount) || 0,
-                    bankName: paymentForm.bankName,
-                    transactionDetails: paymentForm.transactionDetails,
-                    chequeDate: paymentForm.chequeDate,
-                    transferDate: paymentForm.transferDate,
-                    companyNamePayment: paymentForm.companyNamePayment,
-                    paymentContactEmails: [
-                        ...new Set((paymentForm.paymentContactEmails || []).map((e) => String(e || '').trim()).filter(Boolean)),
-                    ],
-                    otherPaymentMode: paymentForm.otherPaymentMode,
-                    paymentAmountType: paymentForm.paymentAmountType,
-                    currentInvoicePayment,
-                },
-                allocatedToInvoices: allocatedInvoices,
-            };
+            const n8nPayload = buildPaymentReceiptPayload({
+                invoice: { ...inv, invoiceCategory: 'Rental' },
+                paymentForm,
+                currentInvoicePayment,
+                selectedInvoiceIds,
+                pendingInvoices: companyPendingInvoice,
+            });
 
             try {
                 await axios.post(RENTAL_PAYMENT_UPDATE_N8N_WEBHOOK, n8nPayload);
@@ -1294,15 +1250,6 @@ const RentalInvoiceReport = (props) => {
                                             onChange={handlePaymentFormChange}
                                             size="small"
                                         />
-                                        <TextField
-                                            fullWidth
-                                            margin="normal"
-                                            label="Company Name"
-                                            name="companyNamePayment"
-                                            value={paymentForm.companyNamePayment}
-                                            onChange={handlePaymentFormChange}
-                                            size="small"
-                                        />
                                     </>
                                 )}
                                 {paymentForm.modeOfPayment === 'BANK TRANSFER' && (
@@ -1336,15 +1283,6 @@ const RentalInvoiceReport = (props) => {
                                             onChange={handlePaymentFormChange}
                                             size="small"
                                         />
-                                        <TextField
-                                            fullWidth
-                                            margin="normal"
-                                            label="Company Name"
-                                            name="companyNamePayment"
-                                            value={paymentForm.companyNamePayment}
-                                            onChange={handlePaymentFormChange}
-                                            size="small"
-                                        />
                                     </>
                                 )}
                                 {paymentForm.modeOfPayment === 'UPI' && (
@@ -1355,15 +1293,6 @@ const RentalInvoiceReport = (props) => {
                                             label="UPI ID"
                                             name="transactionDetails"
                                             value={paymentForm.transactionDetails}
-                                            onChange={handlePaymentFormChange}
-                                            size="small"
-                                        />
-                                        <TextField
-                                            fullWidth
-                                            margin="normal"
-                                            label="Company Name"
-                                            name="companyNamePayment"
-                                            value={paymentForm.companyNamePayment}
                                             onChange={handlePaymentFormChange}
                                             size="small"
                                         />
@@ -1417,51 +1346,14 @@ const RentalInvoiceReport = (props) => {
                                         {remainingToAllocate === 0 && selectedInvoiceIds.length > 0 && (
                                             <p style={{ color: 'green' }}>Amount fully allocated.</p>
                                         )}
-                                        <FormControl fullWidth margin="normal" size="small">
-                                            <InputLabel id="rental-report-select-pending-label" shrink>
-                                                Select Pending Invoices
-                                            </InputLabel>
-                                            <Box sx={{ mt: 1, maxHeight: 220, overflow: 'auto', border: '1px solid #ccc', borderRadius: 1, p: 1 }}>
-                                                {companyPendingInvoice
-                                                    ?.filter((pendingInv) => pendingInv._id !== paymentInvoice._id)
-                                                    .map((pendingInv) => {
-                                                        const invAmount = Number(pendingInv?.grandTotal || 0);
-                                                        const canSelect =
-                                                            invAmount <= remainingToAllocate || selectedInvoiceIds.includes(pendingInv._id);
-                                                        const dateStr =
-                                                            pendingInv.invoiceDate || pendingInv.entryDate || pendingInv.createdAt;
-                                                        return (
-                                                            <Box
-                                                                key={pendingInv._id}
-                                                                onClick={() => canSelect && togglePendingInvoiceSelection(pendingInv)}
-                                                                sx={{
-                                                                    display: 'flex',
-                                                                    alignItems: 'center',
-                                                                    gap: 1,
-                                                                    py: 0.5,
-                                                                    px: 1,
-                                                                    cursor: canSelect ? 'pointer' : 'not-allowed',
-                                                                    bgcolor: selectedInvoiceIds.includes(pendingInv._id)
-                                                                        ? 'action.selected'
-                                                                        : 'transparent',
-                                                                    borderRadius: 1,
-                                                                }}
-                                                            >
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={selectedInvoiceIds.includes(pendingInv._id)}
-                                                                    onChange={() => {}}
-                                                                    disabled={!canSelect}
-                                                                />
-                                                                <span>
-                                                                    {dateStr ? new Date(dateStr).toLocaleDateString() : 'N/A'} - Rs{' '}
-                                                                    {pendingInv?.grandTotal}
-                                                                </span>
-                                                            </Box>
-                                                        );
-                                                    })}
-                                            </Box>
-                                        </FormControl>
+                                        <PendingInvoiceAllocator
+                                            loading={false}
+                                            invoices={companyPendingInvoice}
+                                            currentInvoiceId={paymentInvoice._id}
+                                            selectedInvoiceIds={selectedInvoiceIds}
+                                            remainingToAllocate={remainingToAllocate}
+                                            onToggle={togglePendingInvoiceSelection}
+                                        />
                                     </>
                                 )}
 

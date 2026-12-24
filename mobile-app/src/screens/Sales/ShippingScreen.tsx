@@ -83,7 +83,7 @@ const ShippingScreen = () => {
   const [otpPhoneMasked, setOtpPhoneMasked] = useState('');
   const [otpRecipientName, setOtpRecipientName] = useState('');
   const [otpRecipients, setOtpRecipients] = useState<
-    Array<{ name: string; mobile: string; designation?: string }>
+    Array<{ name: string; mobile: string; email?: string; designation?: string }>
   >([]);
   const [selectedOtpRecipient, setSelectedOtpRecipient] = useState('');
   const [sendingOtp, setSendingOtp] = useState(false);
@@ -229,10 +229,14 @@ const ShippingScreen = () => {
           : null;
         if (!company?.contactPersons?.length) return [];
         return company.contactPersons
-          .filter((p: any) => p?.canReceiveCreditOtp)
+          .filter(
+            (p: any) =>
+              p?.canReceiveCreditOtp && (!p.status || p.status === 'Active')
+          )
           .map((p: any) => ({
             name: String(p.name || '').trim(),
             mobile: String(p.mobile || '').replace(/\D/g, '').slice(-10),
+            email: String(p.email || '').trim(),
             designation: String(p.designation || '').trim(),
           }))
           .filter((p: any) => p.name && p.mobile.length === 10);
@@ -253,6 +257,7 @@ const ShippingScreen = () => {
               .map((p: any) => ({
                 name: String(p.name || '').trim(),
                 mobile: String(p.mobile || '').replace(/\D/g, '').slice(-10),
+                email: String(p.email || '').trim(),
                 designation: String(p.designation || '').trim(),
               }))
               .filter((p: any) => p.name && p.mobile.length === 10)
@@ -1020,6 +1025,7 @@ const ShippingScreen = () => {
                     <Text style={styles.creditLabel}>{person.name}</Text>
                     <Text style={styles.creditBalance}>
                       {person.mobile}
+                      {person.email ? ` · ${person.email}` : ''}
                       {person.designation ? ` · ${person.designation}` : ''}
                     </Text>
                   </View>

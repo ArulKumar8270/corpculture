@@ -75,6 +75,7 @@ const AddServiceReport = (props) => {
 
     // State for material groups
     const [materialGroups, setMaterialGroups] = useState([]);
+    const [submitting, setSubmitting] = useState(false);
     const [selectedGroupIndex, setSelectedGroupIndex] = useState(null); // Index of group being edited/added to
     const [editingProductId, setEditingProductId] = useState(null); // For editing products within a group
 
@@ -483,11 +484,13 @@ const AddServiceReport = (props) => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (submitting) return;
         // Validate company is selected (its _id)
         if (!reportData.company) {
             toast.error('Please select a company.');
             return;
         }
+        setSubmitting(true);
 
         // Construct the payload for the backend
         const payload = {
@@ -562,6 +565,8 @@ const AddServiceReport = (props) => {
             }
         } catch (err) {
             console.error(`Error ${reportId ? 'updating' : 'submitting'} Service_Report:`, err);
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -932,8 +937,8 @@ const AddServiceReport = (props) => {
                 )}
 
                 <Box sx={{ mt: 3, display: 'flex', gap: 2, justifyContent: 'flex-start' }}>
-                    <Button variant="contained" sx={{ bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }} onClick={handleSubmit}>
-                        {reportId ? 'Update Report' : 'Submit'} {/* Dynamic Submit/Update button */}
+                    <Button variant="contained" sx={{ bgcolor: '#1976d2', '&:hover': { bgcolor: '#1565c0' } }} onClick={handleSubmit} disabled={submitting}>
+                        {submitting ? 'Saving...' : reportId ? 'Update Report' : 'Submit'} {/* Dynamic Submit/Update button */}
                     </Button>
                     <Button variant="contained" sx={{ bgcolor: '#dc3545', '&:hover': { bgcolor: '#c82333' } }} onClick={handleCancel}>
                         Cancel

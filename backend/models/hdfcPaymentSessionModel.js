@@ -34,6 +34,10 @@ const hdfcPaymentSessionSchema = new mongoose.Schema(
             type: mongoose.Schema.ObjectId,
             ref: "Company",
         },
+        quotationSendTo: {
+            type: [String],
+            default: [],
+        },
         amount: {
             type: Number,
             required: true,

@@ -69,6 +69,14 @@ import AddPayslip from "./OtherSettings/AddPayslip";
 import PayslipView from "./OtherSettings/PayslipView";
 import EmployeeActivityLogList from "../Employee/EmployeeActivityLogList";
 import Payslips from "../user/Payslips";
+import AdminRequests from "./AdminRequests";
+import CompanyQrCodes from "./Engagement/CompanyQrCodes";
+import QrComplaintsAdmin from "./Engagement/QrComplaintsAdmin";
+import NoticeBoardAdmin from "./Engagement/NoticeBoardAdmin";
+import CustomerNoticeAdmin from "./Engagement/CustomerNoticeAdmin";
+import BirthdayAdmin from "./Engagement/BirthdayAdmin";
+import VideoServiceAdmin from "./Engagement/VideoServiceAdmin";
+import EngagementAccess from "./Engagement/EngagementAccess";
 
 const AdminDashboard = () => {
     const navigate = useNavigate();
@@ -88,7 +96,7 @@ const AdminDashboard = () => {
         <>
             <SeoData title="Admin Dashboard" />
             <div className="min-h-screen bg-gradient-to-br from-[#e6fbff] to-[#f7fafd] py-8">
-                <div className="flex  mx-auto px-2 sm:px-8 overflow-x-hidden">
+                <div className="flex mx-auto w-full min-w-0 px-2 sm:px-8 overflow-x-hidden">
                     {/*sm:flex-row items-start justify-center gap-6  */}
                     {/* Sidebar */}
                     <div
@@ -96,14 +104,14 @@ const AdminDashboard = () => {
                             isMenuOpen
                                 ? "block z-50"
                                 : "hidden"
-                        } sm:block`}
+                        } sm:block sm:shrink-0`}
                     >
                         <div className="bg-white rounded-2xl shadow-lg p-4 sticky top-8">
                             <AdminMenu toggleMenu={toggleMenu} />
                         </div>
                     </div>
                     {/* Main Content */}
-                    <div className="flex-1 w-full p-4 min-h-[60vh] relative">
+                    <div className="flex-1 min-w-0 p-4 min-h-[60vh] relative">
                         <button
                             onClick={toggleMenu}
                             className="sm:hidden absolute top-4 right-4 bg-[#019ee3] text-white rounded-full p-2 shadow-md transition hover:bg-[#afcb09]"
@@ -139,6 +147,7 @@ const AdminDashboard = () => {
                             <Route path="purchaseRegister/:id?" element={<PurchaseRegister />} />
                             <Route path="all-category" element={<AllCategories />} />
                             <Route path="companyList" element={<CompanyList />} />
+                            <Route path="requests" element={<AdminRequests />} />
                             <Route path="addCompany/:companyId?" element={<AddCompany />} />
                             <Route path="credit" element={<CreditManagement />} />
                             <Route path="gift" element={<GiftSettings />} />
@@ -211,6 +220,12 @@ const AdminDashboard = () => {
                             />
                             <Route path="payslips" element={<Payslips />} />
                             <Route path="payslips/:id" element={<PayslipView />} />
+                            <Route path="company-qr" element={<EngagementAccess permissionKey="otherSettingsCompanyQr"><CompanyQrCodes /></EngagementAccess>} />
+                            <Route path="qr-complaints" element={<EngagementAccess permissionKey="otherSettingsQrComplaints"><QrComplaintsAdmin /></EngagementAccess>} />
+                            <Route path="notice-board" element={<EngagementAccess permissionKey="otherSettingsNoticeBoard"><NoticeBoardAdmin /></EngagementAccess>} />
+                            <Route path="customer-notices" element={<EngagementAccess permissionKey="otherSettingsCustomerNotices"><CustomerNoticeAdmin /></EngagementAccess>} />
+                            <Route path="birthday-messages" element={<EngagementAccess permissionKey="otherSettingsBirthday"><BirthdayAdmin /></EngagementAccess>} />
+                            <Route path="video-service" element={<EngagementAccess permissionKey="otherSettingsVideoService"><VideoServiceAdmin /></EngagementAccess>} />
                         </Routes>
                     </div>
                 </div>

@@ -2,7 +2,7 @@ import SalesInvoice from "../../models/salesInvoiceModel.js";
 import Company from "../../models/companyModel.js";
 import Product from "../../models/productModel.js";
 import orderModel from "../../models/orderModel.js";
-import "../../models/employeeModel.js"; // register Employee for order.employeeId populate
+import Employee from "../../models/employeeModel.js";
 import CommonDetails from "../../models/commonDetailsModel.js";
 import Counter from "../../models/counterModel.js";
 import { softDeleteById, restoreById, getTrashListQuery, mapWithRecordStatus, TRASH_SUCCESS_MESSAGE, RESTORE_SUCCESS_MESSAGE } from "../../utils/softDelete.js";
@@ -15,6 +15,18 @@ import {
 } from "../../utils/invoiceConversionUtil.js";
 import { applyCompanyIdFilter, toObjectIdList } from "../../utils/mongoFilterUtils.js";
 import { isSentInvoiceSendStatus, sentOrRecordedInvoiceFilter, withoutPaidOrCancelled } from "../../utils/invoiceSendStatusFilter.js";
+import {
+    createOrUpdateOrderQuotation,
+    findOrderQuotation,
+    findOrderQuotationDocument,
+    findOrderSalesInvoice,
+    normalizeEmails,
+    orderInvoicePdfUrl,
+    pdfUrlExists,
+    quotationDownloadUrl,
+    resolveQuotationDownloadUrl,
+} from "../../utils/orderQuotationUtil.js";
+import { userCanAccessCompany } from "../../utils/companyCreditUtil.js";
 
 const buildCompanyUnpaidInvoiceFilter = (companyId) => ({
     companyId,
@@ -186,6 +198,16 @@ export const createSalesInvoice = async (req, res) => {
                 success: false,
                 message: "Order is required for sales invoice/quotation.",
             });
+        }
+
+        if (Number(req.user?.role) === 3) {
+            const order = await orderModel.findById(orderId).select("employeeId").lean();
+            if (!order || !(await employeeAssignedToOrder(req.user, order))) {
+                return res.status(403).send({
+                    success: false,
+                    message: "You can create invoices or quotations only for orders assigned to you.",
+                });
+            }
         }
 
         if (!companyId || !products || products.length === 0 || !modeOfPayment || !deliveryAddress) {
@@ -482,14 +504,24 @@ export const getSalesInvoicesAssignedTo = async (req, res) => {
             });
         }
 
+        const employee = await Employee.findOne({ userId: assignedTo }).select("_id").lean();
+        const assignedOrderIds = employee?._id
+            ? (await orderModel.find({ employeeId: employee._id }).select("_id").lean()).map((order) => order._id)
+            : [];
+
+        const isTrashList = String(req.query?.status || "").toLowerCase() === "trash";
         let query = {
             invoiceType: { $regex: new RegExp(`^${String(invoiceType || "").trim()}$`, "i") },
-            assignedTo,
-            tdsAmount: { $eq: null },
+            ...(isTrashList ? {} : { tdsAmount: { $eq: null } }),
+            $or: [
+                { assignedTo },
+                ...(assignedOrderIds.length ? [{ orderId: { $in: assignedOrderIds } }] : []),
+            ],
         };
 
+        const { filter, options } = getTrashListQuery(req, query);
         const salesInvoices = await applySalesInvoicePopulates(
-            SalesInvoice.find(query)
+            SalesInvoice.find(filter).setOptions(options)
         ).sort({ createdAt: -1 });
 
         const formattedInvoices = mapWithRecordStatus(salesInvoices || []).map((invoice) =>
@@ -588,6 +620,22 @@ export const updateSalesInvoice = async (req, res) => {
         const salesInvoice = await SalesInvoice.findById(id);
         if (!salesInvoice) {
             return res.status(404).send({ success: false, message: "Sales Invoice not found." });
+        }
+
+        if (Number(req.user?.role) === 3) {
+            const assignedTo = salesInvoice.assignedTo?._id || salesInvoice.assignedTo;
+            const order = salesInvoice.orderId
+                ? await orderModel.findById(salesInvoice.orderId).select("employeeId buyer companyId").lean()
+                : null;
+            const allowed =
+                (assignedTo && String(assignedTo) === String(req.user._id)) ||
+                (order && (await userCanAccessOrder(req.user, order)));
+            if (!allowed) {
+                return res.status(403).send({
+                    success: false,
+                    message: "You can update only invoices or quotations assigned to you.",
+                });
+            }
         }
 
         const isPaymentUpdate =
@@ -755,5 +803,359 @@ export const restoreSalesInvoice = async (req, res) => {
     } catch (error) {
         console.error("Error in restoreSalesInvoice:", error);
         res.status(500).send({ success: false, message: "Error in restoring sales invoice", error });
+    }
+};
+
+const employeeAssignedToOrder = async (user, order) => {
+    if (!user || !order) return false;
+    const emp = await Employee.findOne({ userId: user._id }).select("_id").lean();
+    if (!emp?._id) return false;
+    const assignedId = order.employeeId?._id || order.employeeId;
+    return Boolean(assignedId) && String(assignedId) === String(emp._id);
+};
+
+const userCanAccessOrder = async (user, order) => {
+    if (!user || !order) return false;
+    const role = Number(user.role);
+    if (role === 1) return true;
+    if (role === 3 && (await employeeAssignedToOrder(user, order))) return true;
+    if (order.buyer && String(order.buyer._id || order.buyer) === String(user._id)) return true;
+    const companyId = order.companyId?._id || order.companyId;
+    if (companyId && (await userCanAccessCompany(user, companyId))) return true;
+    return false;
+};
+
+const userCanAccessQuotation = async (user, quotation) => {
+    if (!user || !quotation) return false;
+    const role = Number(user.role);
+    if (role === 1) return true;
+
+    const email = String(user.email || "").trim().toLowerCase();
+    const sendTo = normalizeEmails(quotation.sendTo);
+    if (email && sendTo.includes(email)) return true;
+
+    const assignedTo = quotation.assignedTo?._id || quotation.assignedTo;
+    if (role === 3 && assignedTo && String(assignedTo) === String(user._id)) return true;
+
+    const orderId = quotation.orderId?._id || quotation.orderId;
+    if (orderId) {
+        const order = await orderModel.findById(orderId).select("buyer companyId employeeId").lean();
+        if (await userCanAccessOrder(user, order)) return true;
+    }
+
+    const companyId = quotation.companyId?._id || quotation.companyId;
+    if (companyId && (await userCanAccessCompany(user, companyId))) return true;
+    return false;
+};
+
+const quotationStillDownloadable = (doc) => {
+    if (!doc) return false;
+    if (isQuotationType(doc.invoiceType)) return true;
+    return Boolean(doc.quotationDate) && !isSentInvoiceSendStatus(doc.invoiceSendStatus);
+};
+
+const salesDocDownloadPayload = async (doc) => {
+    if (!doc) return { available: false, downloadUrl: "", id: null };
+    const downloadUrl = await resolveQuotationDownloadUrl(doc);
+    const available = Boolean(downloadUrl) && (await pdfUrlExists(downloadUrl));
+    return {
+        available,
+        downloadUrl: available ? downloadUrl : "",
+        id: doc._id,
+        invoiceType: doc.invoiceType,
+        invoiceNumber: doc.invoiceNumber || "",
+        reference: doc.reference || "",
+    };
+};
+
+export const getMySalesQuotations = async (req, res) => {
+    try {
+        const orders = await orderModel.find({ buyer: req.user._id }).select("_id companyId").lean();
+        const orderIds = orders.map((order) => order._id);
+        const email = String(req.user.email || "").trim();
+        const accessFilters = [
+            ...(orderIds.length ? [{ orderId: { $in: orderIds } }] : []),
+            ...(email
+                ? [{ sendTo: { $regex: `^${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } }]
+                : []),
+        ];
+
+        if (!accessFilters.length) {
+            return res.status(200).send({ success: true, quotations: [] });
+        }
+
+        const quotations = await applySalesInvoicePopulates(
+            SalesInvoice.find({
+                $and: [
+                    {
+                        $or: [
+                            { invoiceType: { $regex: /^quotation$/i } },
+                            {
+                                quotationDate: { $ne: null },
+                                invoiceSendStatus: { $not: { $regex: /^sent$/i } },
+                            },
+                        ],
+                    },
+                    { $or: accessFilters },
+                ],
+            }).sort({ createdAt: -1 }).limit(50)
+        );
+
+        res.status(200).send({
+            success: true,
+            quotations: quotations.map((quotation) => {
+                const payload = formatSalesInvoicePayload(quotation);
+                payload.downloadUrl = quotationDownloadUrl(payload);
+                return payload;
+            }),
+        });
+    } catch (error) {
+        console.error("Error in getMySalesQuotations:", error);
+        res.status(500).send({ success: false, message: "Error fetching quotations" });
+    }
+};
+
+export const prepareMyQuotationDownload = async (req, res) => {
+    try {
+        const quotation = await applySalesInvoicePopulates(SalesInvoice.findById(req.params.id));
+        if (!quotation || !quotationStillDownloadable(quotation)) {
+            return res.status(404).send({ success: false, message: "Quotation not found." });
+        }
+        if (!(await userCanAccessQuotation(req.user, quotation))) {
+            return res.status(403).send({ success: false, message: "You cannot download this quotation." });
+        }
+
+        const downloadUrl = await resolveQuotationDownloadUrl(quotation);
+        if (!(await pdfUrlExists(downloadUrl))) {
+            return res.status(404).send({
+                success: false,
+                message: "Quotation PDF is not available on cloud yet.",
+            });
+        }
+
+        res.status(200).send({
+            success: true,
+            downloadUrl,
+            quotationId: quotation._id,
+            quotation: formatSalesInvoicePayload(quotation),
+        });
+    } catch (error) {
+        console.error("Error in prepareMyQuotationDownload:", error);
+        res.status(500).send({
+            success: false,
+            message: error.message || "Error preparing quotation download",
+        });
+    }
+};
+
+export const sendOrderQuotation = async (req, res) => {
+    try {
+        const order = await orderModel.findById(req.params.orderId);
+        if (!order) {
+            return res.status(404).send({ success: false, message: "Order not found." });
+        }
+        if (!(await userCanAccessOrder(req.user, order))) {
+            return res.status(403).send({ success: false, message: "You cannot send a quotation for this order." });
+        }
+
+        const result = await createOrUpdateOrderQuotation(
+            order,
+            req.body?.sendTo || order.quotationSendTo,
+            { send: true }
+        );
+
+        res.status(200).send({
+            success: true,
+            message: result.sent
+                ? "Quotation sent to selected users"
+                : "Quotation saved. Send can be retried if the email did not go out.",
+            quotation: formatSalesInvoicePayload(
+                await applySalesInvoicePopulates(SalesInvoice.findById(result.quotation._id))
+            ),
+            sent: result.sent,
+            downloadUrl: await resolveQuotationDownloadUrl(result.quotation),
+        });
+    } catch (error) {
+        console.error("Error in sendOrderQuotation:", error);
+        res.status(400).send({
+            success: false,
+            message: error.message || "Failed to send quotation",
+        });
+    }
+};
+
+export const downloadOrderQuotation = async (req, res) => {
+    try {
+        const order = await orderModel.findById(req.params.orderId);
+        if (!order) {
+            return res.status(404).send({ success: false, message: "Order not found." });
+        }
+        if (!(await userCanAccessOrder(req.user, order))) {
+            return res.status(403).send({ success: false, message: "You cannot download a quotation for this order." });
+        }
+
+        let quotation = await findOrderQuotationDocument(order._id);
+        if (!quotation) {
+            const created = await createOrUpdateOrderQuotation(order, order.quotationSendTo, { send: false });
+            quotation = created.quotation;
+        }
+
+        const downloadUrl = await resolveQuotationDownloadUrl(quotation);
+        if (!(await pdfUrlExists(downloadUrl))) {
+            return res.status(404).send({
+                success: false,
+                message: "Quotation PDF is not available on cloud yet.",
+            });
+        }
+        const populated = await applySalesInvoicePopulates(SalesInvoice.findById(quotation._id));
+        res.status(200).send({
+            success: true,
+            downloadUrl,
+            quotationId: quotation._id,
+            quotation: formatSalesInvoicePayload(populated),
+        });
+    } catch (error) {
+        console.error("Error in downloadOrderQuotation:", error);
+        res.status(400).send({
+            success: false,
+            message: error.message || "Failed to download quotation",
+        });
+    }
+};
+
+export const getMyOrderSalesDocuments = async (req, res) => {
+    try {
+        const order = await orderModel.findById(req.params.orderId).select("buyer companyId quotationId").lean();
+        if (!order) {
+            return res.status(404).send({ success: false, message: "Order not found." });
+        }
+        if (!(await userCanAccessOrder(req.user, order))) {
+            return res.status(403).send({ success: false, message: "You cannot download documents for this order." });
+        }
+
+        const quotationDoc = await findOrderQuotationDocument(order._id);
+        const invoiceDoc = await findOrderSalesInvoice(order._id);
+        const quotation = quotationStillDownloadable(quotationDoc)
+            ? await salesDocDownloadPayload(quotationDoc)
+            : { available: false, downloadUrl: "", id: null };
+
+        let invoice = { available: false, downloadUrl: "", id: null, source: "" };
+        if (invoiceDoc) {
+            invoice = { ...(await salesDocDownloadPayload(invoiceDoc)), source: "sales" };
+        } else {
+            const orderPdfUrl = orderInvoicePdfUrl(order._id);
+            const available = await pdfUrlExists(orderPdfUrl);
+            invoice = {
+                available,
+                downloadUrl: available ? orderPdfUrl : "",
+                id: order._id,
+                source: "order",
+            };
+        }
+
+        res.status(200).send({
+            success: true,
+            quotation,
+            invoice,
+        });
+    } catch (error) {
+        console.error("Error in getMyOrderSalesDocuments:", error);
+        res.status(500).send({
+            success: false,
+            message: error.message || "Error fetching order documents",
+        });
+    }
+};
+
+export const downloadMyOrderQuotation = async (req, res) => {
+    try {
+        const order = await orderModel.findById(req.params.orderId).select("buyer companyId").lean();
+        if (!order) {
+            return res.status(404).send({ success: false, message: "Order not found." });
+        }
+        if (!(await userCanAccessOrder(req.user, order))) {
+            return res.status(403).send({ success: false, message: "You cannot download this quotation." });
+        }
+
+        const quotation = await findOrderQuotationDocument(order._id);
+        if (!quotationStillDownloadable(quotation)) {
+            return res.status(404).send({ success: false, message: "Quotation not found." });
+        }
+
+        const downloadUrl = await resolveQuotationDownloadUrl(quotation);
+        if (!(await pdfUrlExists(downloadUrl))) {
+            return res.status(404).send({
+                success: false,
+                message: "Quotation PDF is not available on cloud yet.",
+            });
+        }
+
+        res.status(200).send({
+            success: true,
+            downloadUrl,
+            quotationId: quotation._id,
+            quotation: formatSalesInvoicePayload(
+                await applySalesInvoicePopulates(SalesInvoice.findById(quotation._id))
+            ),
+        });
+    } catch (error) {
+        console.error("Error in downloadMyOrderQuotation:", error);
+        res.status(500).send({
+            success: false,
+            message: error.message || "Failed to download quotation",
+        });
+    }
+};
+
+export const downloadMyOrderInvoice = async (req, res) => {
+    try {
+        const order = await orderModel.findById(req.params.orderId).select("buyer companyId").lean();
+        if (!order) {
+            return res.status(404).send({ success: false, message: "Order not found." });
+        }
+        if (!(await userCanAccessOrder(req.user, order))) {
+            return res.status(403).send({ success: false, message: "You cannot download this invoice." });
+        }
+
+        const invoice = await findOrderSalesInvoice(order._id);
+        if (invoice) {
+            const downloadUrl = await resolveQuotationDownloadUrl(invoice);
+            if (!(await pdfUrlExists(downloadUrl))) {
+                return res.status(404).send({
+                    success: false,
+                    message: "Invoice PDF is not available on cloud yet.",
+                });
+            }
+            return res.status(200).send({
+                success: true,
+                downloadUrl,
+                invoiceId: invoice._id,
+                source: "sales",
+                invoice: formatSalesInvoicePayload(
+                    await applySalesInvoicePopulates(SalesInvoice.findById(invoice._id))
+                ),
+            });
+        }
+
+        const downloadUrl = orderInvoicePdfUrl(order._id);
+        if (!(await pdfUrlExists(downloadUrl))) {
+            return res.status(404).send({
+                success: false,
+                message: "Invoice PDF is not available on cloud yet.",
+            });
+        }
+
+        res.status(200).send({
+            success: true,
+            downloadUrl,
+            invoiceId: order._id,
+            source: "order",
+        });
+    } catch (error) {
+        console.error("Error in downloadMyOrderInvoice:", error);
+        res.status(500).send({
+            success: false,
+            message: error.message || "Failed to download invoice",
+        });
     }
 };

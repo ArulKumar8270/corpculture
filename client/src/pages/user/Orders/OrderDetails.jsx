@@ -1,6 +1,6 @@
 /* eslint-disable no-unused-vars */
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import Tracker from "./Tracker";
 import MinCategory from "../../../components/MinCategory";
 import axios from "axios";
@@ -11,6 +11,12 @@ import {
     getStoredOrderProductBaseUnit,
     getStoredOrderProductLineTotal,
 } from "../../../utils/functions";
+import {
+    downloadCloudPdf,
+    getOrderInvoicePdfUrl,
+} from "../../../utils/cloudPdfDownload";
+import { downloadQuotation, downloadSalesInvoicePdf } from "../../../utils/quotationDownload";
+import { toast } from "react-toastify";
 
 const OrderDetails = () => {
     const params = useParams();
@@ -18,6 +24,8 @@ const OrderDetails = () => {
 
     const [loading, setLoading] = useState(false);
     const [orderDetails, setOrderDetails] = useState([]);
+    const [documents, setDocuments] = useState({ quotation: null, invoice: null });
+    const [downloadKey, setDownloadKey] = useState("");
     const { auth } = useAuth();
     useEffect(() => {
         // fetch order detail from server
@@ -46,6 +54,29 @@ const OrderDetails = () => {
         fetchOrders();
     }, [auth?.token, orderId]);
 
+    useEffect(() => {
+        const fetchDocuments = async () => {
+            if (!auth?.token || !orderId) {
+                setDocuments({ quotation: null, invoice: null });
+                return;
+            }
+            try {
+                const response = await axios.get(
+                    `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/my-orders/${orderId}/documents`,
+                    { headers: { Authorization: auth.token } }
+                );
+                setDocuments({
+                    quotation: response.data?.quotation || null,
+                    invoice: response.data?.invoice || null,
+                });
+            } catch (error) {
+                console.log(error);
+                setDocuments({ quotation: null, invoice: null });
+            }
+        };
+        fetchDocuments();
+    }, [auth?.token, orderId]);
+
     const amount = orderDetails?.amount;
     const orderItems = orderDetails?.products;
     const buyer = orderDetails?.buyer;
@@ -57,6 +88,60 @@ const OrderDetails = () => {
     const paymentMethod = orderDetails?.paymentMethod;
     const paymentNotReceived =
         paymentMethod === "online" && paymentStatus && paymentStatus !== "Paid";
+
+    const handleDownloadQuotation = async () => {
+        if (!auth?.token) {
+            toast.error("Please log in to download the quotation.");
+            return;
+        }
+        setDownloadKey("quotation");
+        try {
+            const res = await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/my-orders/${orderId}/quotation/download`,
+                {},
+                { headers: { Authorization: auth.token } }
+            );
+            const quotation = res.data?.quotation || { _id: res.data?.quotationId };
+            await downloadQuotation(quotation, res.data?.downloadUrl);
+            toast.success("Quotation downloaded.");
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message || "Failed to download quotation.");
+        } finally {
+            setDownloadKey("");
+        }
+    };
+
+    const handleDownloadInvoice = async () => {
+        if (!auth?.token) {
+            toast.error("Please log in to download the invoice.");
+            return;
+        }
+        setDownloadKey("invoice");
+        try {
+            const res = await axios.post(
+                `${import.meta.env.VITE_SERVER_URL}/api/v1/sales-invoice/my-orders/${orderId}/invoice/download`,
+                {},
+                { headers: { Authorization: auth.token } }
+            );
+            const downloadUrl = res.data?.downloadUrl;
+            if (res.data?.source === "sales") {
+                const invoice = res.data?.invoice || { _id: res.data?.invoiceId };
+                await downloadSalesInvoicePdf(invoice, downloadUrl);
+            } else {
+                const pdfUrl = downloadUrl || getOrderInvoicePdfUrl(orderId);
+                if (!pdfUrl) {
+                    toast.error("Invoice PDF is not available on cloud yet.");
+                    return;
+                }
+                await downloadCloudPdf(pdfUrl, `invoice-${orderId}.pdf`);
+            }
+            toast.success("Invoice downloaded.");
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message || "Failed to download invoice.");
+        } finally {
+            setDownloadKey("");
+        }
+    };
 
     return (
         <>
@@ -78,6 +163,11 @@ const OrderDetails = () => {
                                         <h4 className="font-semibold text-gray-700">
                                             {buyer?.name}
                                         </h4>
+                                        {shippingInfo?.billingAddress ? (
+                                            <p className="text-sm text-gray-600">
+                                                Billing: {shippingInfo.billingAddress}
+                                            </p>
+                                        ) : null}
                                         <p className="text-sm text-gray-600">{`${shippingInfo?.address}, ${shippingInfo?.city}, ${shippingInfo?.state} - ${shippingInfo?.pincode}`}</p>
                                         <div className="flex gap-2 text-sm">
                                             <p className="font-medium text-gray-700">Email</p>
@@ -96,16 +186,33 @@ const OrderDetails = () => {
                                         <h3 className="text-lg font-bold text-gray-800">
                                             More Actions
                                         </h3>
-                                        <div className="flex items-center justify-between">
+                                        {documents?.quotation?.id ? (
+                                            <div className="flex items-center justify-between gap-3">
+                                                <span className="text-[15px] text-gray-700">
+                                                    Download Quotation
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleDownloadQuotation}
+                                                    disabled={downloadKey === "quotation"}
+                                                    className="bg-gradient-to-r from-[#019ee3] to-[#afcb09] py-2 px-6 w-[160px] text-center text-white uppercase rounded-xl text-[13px] font-bold shadow hover:from-[#017bbd] hover:to-[#8fae07] transition disabled:opacity-60"
+                                                >
+                                                    {downloadKey === "quotation" ? "Downloading" : "Download"}
+                                                </button>
+                                            </div>
+                                        ) : null}
+                                        <div className="flex items-center justify-between gap-3">
                                             <span className="text-[15px] text-gray-700">
                                                 Download Invoice
                                             </span>
-                                            <Link
-                                                to="/"
-                                                className="bg-gradient-to-r from-[#019ee3] to-[#afcb09] py-2 px-6 w-[160px] text-center text-white uppercase rounded-xl text-[13px] font-bold shadow hover:from-[#017bbd] hover:to-[#8fae07] transition"
+                                            <button
+                                                type="button"
+                                                onClick={handleDownloadInvoice}
+                                                disabled={downloadKey === "invoice"}
+                                                className="bg-gradient-to-r from-[#019ee3] to-[#afcb09] py-2 px-6 w-[160px] text-center text-white uppercase rounded-xl text-[13px] font-bold shadow hover:from-[#017bbd] hover:to-[#8fae07] transition disabled:opacity-60"
                                             >
-                                                Download
-                                            </Link>
+                                                {downloadKey === "invoice" ? "Downloading" : "Download"}
+                                            </button>
                                         </div>
                                     </div>
                                 </div>

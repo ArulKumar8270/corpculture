@@ -85,7 +85,7 @@ const Product = ({
 
     return (
         <>
-            <div className="relative m-2">
+            <div className="relative m-2 min-w-0">
                 {/* <!-- wishlist badge --> */}
                 <span
                     onClick={addToWishlistHandler}
@@ -100,13 +100,13 @@ const Product = ({
                     <FavoriteIcon sx={{ fontSize: "22px" }} />
                 </span>
                 {/* <!-- wishlist badge --> */}
-                <div className="flex flex-col items-center gap-2 w-full px-4 py-6 relative hover:shadow-2xl rounded-2xl shadow border border-[#e6fbff] bg-white transition">
+                <div className="flex flex-col items-center gap-2 w-full min-w-0 overflow-hidden px-4 py-6 relative hover:shadow-2xl rounded-2xl shadow border border-[#e6fbff] bg-white transition">
                     {/* <!-- image & product title --> */}
                     <Link
                         to={`/product/${_id}`}
                         className="flex flex-col items-center w-full text-center group"
                     >
-                        <div className="w-44 h-48">
+                        <div className="w-full max-w-[11rem] h-40 sm:h-44">
                             <img
                                 draggable="false"
                                 className="w-full h-full object-contain"
@@ -118,8 +118,8 @@ const Product = ({
                     {/* <!-- image & product title --> */}
 
                     {/* <!-- product description --> */}
-                    <div className="flex flex-col gap-2 items-start w-full">
-                        <h2 className="text-base leading-6 font-semibold mt-4 group-hover:text-[#019ee3] text-left truncate">
+                    <div className="flex flex-col gap-2 items-start w-full min-w-0">
+                        <h2 className="w-full min-w-0 text-base leading-6 font-semibold mt-4 group-hover:text-[#019ee3] text-left truncate">
                             {name.length > 25
                                 ? `${name.substring(0, 25)}...`
                                 : name}

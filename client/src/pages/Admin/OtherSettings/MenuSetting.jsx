@@ -93,6 +93,11 @@ const menuStructure = [
         ]
     },
     {
+        name: "Requests",
+        key: "requests",
+        permissions: ['view', 'edit'],
+    },
+    {
         name: "Other Settings",
         key: "otherSettings",
         permissions: ['view'],
@@ -105,6 +110,19 @@ const menuStructure = [
             { name: "Payslip", key: "otherSettingsPayslip", permissions: ['view', 'add', 'edit', 'delete'] },
             { name: "Credit", key: "otherSettingsCredit", permissions: ['view', 'add', 'edit', 'delete'] },
             { name: "Gift", key: "otherSettingsGift", permissions: ['view', 'add', 'edit', 'delete'] },
+        ]
+    },
+    {
+        name: "Customer Engagement",
+        key: "customerEngagement",
+        permissions: ['view'],
+        subItems: [
+            { name: "Company QR", key: "otherSettingsCompanyQr", permissions: ['view', 'add', 'edit'] },
+            { name: "QR Complaints", key: "otherSettingsQrComplaints", permissions: ['view', 'edit'] },
+            { name: "Notice Board", key: "otherSettingsNoticeBoard", permissions: ['view', 'add', 'edit', 'delete'] },
+            { name: "Customer Notices", key: "otherSettingsCustomerNotices", permissions: ['view', 'add', 'edit'] },
+            { name: "Birthday Messages", key: "otherSettingsBirthday", permissions: ['view', 'edit'] },
+            { name: "Video Service", key: "otherSettingsVideoService", permissions: ['view', 'edit'] },
         ]
     }
 ];

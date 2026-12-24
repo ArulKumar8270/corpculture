@@ -145,7 +145,7 @@ const CompanyList = () => {
         if (!contactPersons.length) return '';
         return contactPersons
             .map((cp) => {
-                const parts = [cp.name, cp.mobile, cp.email, cp.designation].filter(Boolean);
+                const parts = [cp.name, cp.mobile, cp.email, cp.designation, cp.status && cp.status !== 'Active' ? cp.status : ''].filter(Boolean);
                 return parts.join(' / ');
             })
             .join('; ');

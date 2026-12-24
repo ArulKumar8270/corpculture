@@ -38,7 +38,9 @@ import oldInvoiceRoutes from "./routes/oldInvoiceRoute.js"; // Import old invoic
 import creditRoutes from "./routes/creditRoutes.js"; // Import credit routes
 import payslipRoutes from "./routes/payslipRoute.js";
 import notificationRoutes from "./routes/notificationRoute.js";
+import engagementRoutes from "./routes/engagementRoute.js";
 import publicRoutes from "./routes/public/index.js";
+import { startEngagementScheduler } from "./utils/engagementScheduler.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
@@ -160,7 +162,9 @@ app.use("/api/v1/materials", materialRoutes); // Material routes
 app.use("/api/v1/credit", creditRoutes); // Credit routes
 app.use("/api/v1/payslip", payslipRoutes);
 app.use("/api/v1/notification", notificationRoutes);
+app.use("/api/v1/engagement", engagementRoutes);
 
 app.listen(PORT, () => {
     console.log(`SERVER RUNNING ON PORT ${PORT}`);
+    startEngagementScheduler();
 });

@@ -352,7 +352,7 @@ const Settings = () => {
                     QR Code
                 </Typography>
                 <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
-                    Scan to open the options page (Create Enquire / View Demo).
+                    Scan to open the options page (Create Complaint / Video Service / Notice Board). Company-wise QR codes are under Company QR.
                 </Typography>
 
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'center' }}>

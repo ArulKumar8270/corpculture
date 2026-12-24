@@ -3,6 +3,10 @@
 @tailwind utilities;
 
 @layer base {
+    :root {
+        --store-header-h: 4.25rem;
+    }
+
     section {
         @apply py-[75px];
     }

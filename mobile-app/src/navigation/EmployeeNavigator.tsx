@@ -77,6 +77,7 @@ import AddPayslipScreen from '../screens/Admin/AddPayslipScreen';
 
 // Commission
 import CommissionScreen from '../screens/Admin/CommissionScreen';
+import { AdminEngagementStack } from './EngagementNavigator';
 
 // Reports
 import ReportsDashboardScreen from '../screens/Admin/Reports/ReportsDashboardScreen';
@@ -465,6 +466,7 @@ const EmployeeNavigator = () => {
       <Drawer.Screen name="VendorList" component={VendorStack} />
       <Drawer.Screen name="PurchaseList" component={PurchaseStack} />
       <Drawer.Screen name="Settings" component={SettingsStack} />
+      <Drawer.Screen name="CustomerEngagement" component={AdminEngagementStack} options={{ title: 'Customer Engagement' }} />
       <Drawer.Screen name="Profile" component={ProfileStack} />
       <Drawer.Screen name="Reports" component={ReportsStack} />
     </Drawer.Navigator>

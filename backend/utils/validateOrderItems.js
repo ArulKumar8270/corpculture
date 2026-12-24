@@ -34,8 +34,14 @@ export const resolveServerCartItem = (dbProduct, clientItem, companyId) => {
     return {
         name: dbProduct.name,
         image: clientItem?.image || dbProduct.images?.[0]?.url,
-        sendInvoice: Boolean(dbProduct.sendInvoice),
-        isInstalation: Boolean(dbProduct.isInstalation),
+        sendInvoice:
+            clientItem?.sendInvoice != null
+                ? Boolean(clientItem.sendInvoice)
+                : Boolean(dbProduct.sendInvoice),
+        isInstalation:
+            clientItem?.isInstalation != null
+                ? Boolean(clientItem.isInstalation)
+                : Boolean(dbProduct.isInstalation),
         brandName: dbProduct.brand?.name || clientItem?.brandName,
         priceRange: dbProduct.priceRange,
         discountPrice: dbProduct.discountPrice,

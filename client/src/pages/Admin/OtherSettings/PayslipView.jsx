@@ -24,8 +24,8 @@ const formatDate = (d) => {
 
 const formatMoney = (n) => {
   const num = Number(n);
-  if (n == null || n === "" || Number.isNaN(num)) return "₹0";
-  return `₹${Number(num).toLocaleString("en-IN")}`;
+  if (n == null || n === "" || Number.isNaN(num)) return "₹0.00";
+  return `₹${num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 function RatingStars({ value, label }) {
@@ -99,7 +99,8 @@ export default function PayslipView() {
   const gross = Number(payslip.grossEarnings) || 0;
   const taxOnly = Number(payslip.deductions?.taxPayable) || 0;
   const advanceOnly = Number(payslip.deductions?.advanceAmount) || 0;
-  const dedSum = taxOnly + advanceOnly;
+  const lopOnly = Number(payslip.deductions?.lopAmount) || 0;
+  const dedSum = taxOnly + advanceOnly + lopOnly;
   const dedRaw = Number(payslip.totalDeductions);
   const ded = Number.isFinite(dedRaw) ? dedRaw : dedSum;
 
@@ -256,14 +257,16 @@ export default function PayslipView() {
                     <td className="border p-2 text-right whitespace-nowrap">{formatMoney(row[1])}</td>
                     <td className="border p-2 text-center">-</td>
                     <td className="border p-2">
-                      {i === 0 ? "Tax Payable" : i === 1 ? "Advance Amount" : "\u00A0"}
+                      {i === 0 ? "Tax Payable" : i === 1 ? "Advance Amount" : i === 2 ? "LOP Amount" : "\u00A0"}
                     </td>
                     <td className="border p-2 text-right whitespace-nowrap">
                       {i === 0
                         ? formatMoney(payslip.deductions?.taxPayable ?? 0)
                         : i === 1
                           ? formatMoney(payslip.deductions?.advanceAmount ?? 0)
-                          : "\u00A0"}
+                          : i === 2
+                            ? formatMoney(payslip.deductions?.lopAmount ?? 0)
+                            : "\u00A0"}
                     </td>
                     <td className="border p-2 text-center">-</td>
                   </tr>
